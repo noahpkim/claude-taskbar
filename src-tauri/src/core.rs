@@ -14,6 +14,13 @@ pub struct CoreHandle {
     pub activity: Arc<AtomicBool>,
 }
 
+static FOREGROUND_TX: Mutex<Option<Sender<Input>>> = Mutex::new(None);
+
+/// A window came to the front (called from the foreground WinEvent hook).
+pub fn foreground(hwnd: i64) {
+    if let Some(tx) = FOREGROUND_TX.lock().unwrap().as_ref() { let _ = tx.send(Input::Foreground(hwnd)); }
+}
+
 pub fn now_ms() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64 }
 
 const TICK: Duration = Duration::from_secs(5);
@@ -24,6 +31,7 @@ pub fn spawn(sink: Box<dyn Fn(Snapshot) + Send>, on_notify: Box<dyn Fn(Notify) +
     let windows = Arc::new(Mutex::new(HashMap::new()));
     let activity = Arc::new(AtomicBool::new(false));
     let (win, act) = (windows.clone(), activity.clone());
+    *FOREGROUND_TX.lock().unwrap() = Some(tx.clone());
 
     // notifications: toast + chime can block, so they never run on the state thread
     let (ntx, nrx) = channel::<Notify>();

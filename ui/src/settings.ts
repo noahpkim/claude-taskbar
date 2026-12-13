@@ -2,20 +2,23 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { HooksStatus, Settings, Snapshot } from './contract';
-import { applyChange, hooksHtml, settingsHtml } from './settingsView';
+import { accessoriesHtml, applyAccessory, applyChange, hooksHtml, settingsHtml } from './settingsView';
 
 const app = document.getElementById('app')!;
-app.innerHTML = '<div id="form"></div><div id="hooks"></div><div id="msg" role="alert"></div>';
-const form = document.getElementById('form')!, hooksEl = document.getElementById('hooks')!, msg = document.getElementById('msg')!;
+app.innerHTML = '<div id="form"></div><div id="accs"></div><div id="hooks"></div><div id="msg" role="alert"></div>';
+const form = document.getElementById('form')!, accsEl = document.getElementById('accs')!, hooksEl = document.getElementById('hooks')!, msg = document.getElementById('msg')!;
 let current: Settings | null = null;
+let projects: string[] = []; // projects of the live sessions
 let hooks: HooksStatus = { state: 'not-installed', text: '' };
 
 function drawForm(s: Settings) {
   const focused = document.activeElement?.id;
   current = s;
   form.innerHTML = settingsHtml(s);
+  drawAccs();
   if (focused) document.getElementById(focused)?.focus();
 }
+function drawAccs() { if (current) accsEl.innerHTML = accessoriesHtml(current, projects); }
 const drawHooks = (busy = false) => { hooksEl.innerHTML = hooksHtml(hooks, busy); };
 const same = (a: Settings, b: Settings) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -45,6 +48,13 @@ form.addEventListener('change', e => {
   void save(applyChange(current, t.id as keyof Settings, t.type === 'checkbox' ? t.checked : +t.value));
 });
 
+accsEl.addEventListener('click', e => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-project]');
+  if (!b || !current) return;
+  const next = applyAccessory(current, b.dataset.project!, b.dataset.acc || null);
+  current = next; drawAccs(); void save(next);
+});
+
 hooksEl.addEventListener('click', async e => {
   const id = (e.target as HTMLElement).closest('button')?.id;
   if (id !== 'install' && id !== 'uninstall') return;
@@ -57,9 +67,14 @@ hooksEl.addEventListener('click', async e => {
 async function start() {
   if (import.meta.env.DEV && location.search.includes('mock')) await (await import('./mock')).installMock();
   await listen<Settings>('settings', e => { if (!current || !same(current, e.payload)) drawForm(e.payload); });
-  const theme = (s: Snapshot | null) => { if (s) document.documentElement.dataset.theme = s.theme; };
-  await listen<Snapshot>('snapshot', e => theme(e.payload));
-  theme(await invoke<Snapshot | null>('get_snapshot'));
+  const onSnap = (s: Snapshot | null) => {
+    if (!s) return;
+    document.documentElement.dataset.theme = s.theme;
+    const p = [...new Set(s.sessions.map(x => x.project))];
+    if (p.join('\n') !== projects.join('\n')) { projects = p; drawAccs(); }
+  };
+  await listen<Snapshot>('snapshot', e => onSnap(e.payload));
+  onSnap(await invoke<Snapshot | null>('get_snapshot'));
   drawForm(await invoke<Settings>('get_settings'));
   hooks = await invoke<HooksStatus>('hooks_status');
   drawHooks();

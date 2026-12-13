@@ -10,12 +10,14 @@ pub struct Config {
     pub sounds_permission: bool, pub sounds_done: bool,
     pub toast_permission: bool, pub toast_done: bool, pub toast_usage: bool,
     pub usage_warn_pct: u8,
+    /// project name -> accessory name
+    pub accessories: std::collections::HashMap<String, String>,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Config { port: 47800, token: String::new(), first_run_done: false, sounds_permission: true, sounds_done: true,
-            toast_permission: true, toast_done: true, toast_usage: true, usage_warn_pct: 80 }
+            toast_permission: true, toast_done: true, toast_usage: true, usage_warn_pct: 80, accessories: Default::default() }
     }
 }
 
@@ -26,17 +28,22 @@ pub struct Settings {
     pub sounds_permission: bool, pub sounds_done: bool,
     pub toast_permission: bool, pub toast_done: bool, pub toast_usage: bool,
     pub usage_warn_pct: u8, pub start_with_windows: bool,
+    #[serde(default)]
+    pub accessories: std::collections::HashMap<String, String>,
 }
 
 impl Config {
     pub fn settings(&self, start_with_windows: bool) -> Settings {
         Settings { sounds_permission: self.sounds_permission, sounds_done: self.sounds_done, toast_permission: self.toast_permission,
-            toast_done: self.toast_done, toast_usage: self.toast_usage, usage_warn_pct: self.usage_warn_pct.clamp(50, 95), start_with_windows }
+            toast_done: self.toast_done, toast_usage: self.toast_usage, usage_warn_pct: self.usage_warn_pct.clamp(50, 95), start_with_windows,
+            accessories: self.accessories.clone() }
     }
     pub fn apply(&mut self, s: &Settings) {
         self.sounds_permission = s.sounds_permission; self.sounds_done = s.sounds_done;
         self.toast_permission = s.toast_permission; self.toast_done = s.toast_done; self.toast_usage = s.toast_usage;
         self.usage_warn_pct = s.usage_warn_pct.clamp(50, 95);
+        // shortcut: bounded so a runaway page cannot grow config.json; 200 projects is plenty
+        self.accessories = s.accessories.iter().take(200).map(|(k, v)| (k.chars().take(120).collect(), v.chars().take(40).collect())).collect();
     }
 }
 
@@ -102,6 +109,21 @@ fn load_in(dir: &std::path::Path) -> Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn accessories_round_trip_through_settings_and_config_json() {
+        let mut c = Config::default();
+        assert!(c.settings(false).accessories.is_empty(), "default {{}}");
+        let mut s = c.settings(false);
+        s.accessories.insert("api-server".into(), "headphones".into());
+        c.apply(&s);
+        let back: Config = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert_eq!(back.settings(true).accessories, s.accessories);
+        let wire = serde_json::to_value(back.settings(true)).unwrap();
+        assert_eq!(wire["accessories"]["api-server"], "headphones");
+        // a page that does not know the field leaves it empty; an old config.json without it loads as {}
+        let old: Settings = serde_json::from_str(r#"{"soundsPermission":true,"soundsDone":true,"toastPermission":true,"toastDone":true,"toastUsage":true,"usageWarnPct":80,"startWithWindows":false}"#).unwrap();
+        assert!(old.accessories.is_empty());
+        assert!(serde_json::from_str::<Config>(r#"{"port":1}"#).unwrap().accessories.is_empty());
+    }
     #[test] fn token_is_32_lower_hex() {
         let t = random_hex32();
         assert!(t.len() == 32 && t.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));

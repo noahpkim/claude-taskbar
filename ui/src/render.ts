@@ -3,10 +3,11 @@ import type { Snapshot, UsageView } from './contract';
 import { ACCESSORIES, buildLayout, folds, publishAccessories, type MiniKind, type Slot } from './layout';
 import { heatStep } from './heat';
 import { meter } from './usage';
+import { activeReaction, waitLabel } from './reactions';
 
 const FRAMES: Record<string, [number, number]> = { // [frames, fps] from design/sprites/states.json
   asleep: [4, 2], thinking: [4, 3], typing: [4, 8], searching: [4, 4], running: [4, 8], 'needs-permission': [4, 5],
-  done: [4, 6], error: [2, 2], stale: [1, 1], 'overlay-sweat': [4, 3],
+  done: [4, 6], error: [2, 2], stale: [1, 1], 'overlay-sweat': [4, 3], 'sign-done': [4, 6], 'sign-asleep': [4, 2], 'react-commit': [20, 8], 'react-push': [20, 8], 'react-tests': [20, 8],
   'mini-asleep': [2, 2], 'mini-working': [2, 4], 'mini-thinking': [3, 3], 'mini-needs-permission': [2, 5], 'mini-done': [2, 6],
 };
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -35,23 +36,28 @@ function meterHtml(u: UsageView, hideReset: boolean, now: number) {
 
 /** Layers of a main sprite: tinted base, context backpack, accessory, sweat, pant, flame. */
 const PANT_STATES = new Set(['asleep', 'done', 'error', 'needs-permission', 'running', 'searching', 'thinking', 'typing']);
-function mainSprite(s: Slot, acc: number | null, o: { dpr: number; heat: number }) {
+function mainSprite(s: Slot, acc: number | null, o: { dpr: number; heat: number; react: string | null }) {
   const { dpr, heat } = o, st = s.state;
   const base = sprite(st, 24, dpr, '', heat && st !== 'stale' ? `tint/tint${heat}-${st}` : st);
   const pack = s.ctx ? sprite(st, 24, dpr, 'ov', `ctx/pack${s.ctx}-${st}`) : '';
   const hat = acc == null ? '' : accessory(acc, st, 24, dpr);
+  const sign = s.unseen ? sprite(`sign-${st}`, 24, dpr, 'ov', `seen/sign-${st}`) : '';
   const sweat = heat >= 2 || s.sweat ? sprite('overlay-sweat', 24, dpr, 'ov') : '';
   const pant = heat === 3 && PANT_STATES.has(st) ? sprite(st, 24, dpr, 'ov', `pant/pant-${st}`) : '';
   const flame = s.hot ? `<i class="fl" style="--px:${spritePx(8, dpr)}px;--h:${spritePx(9, dpr)}px;background-image:url(sprites/flame.png);--n:3;--fps:4"></i>` : '';
-  return base + pack + hat + sweat + pant + flame;
+  const fx = o.react ? sprite(`react-${o.react}`, 24, dpr, 'ov once', `react/react-${o.react}`) : '';
+  const body = base + pack + hat + sign + sweat + pant;
+  // the tests hop moves every layer but the confetti
+  return (o.react === 'tests' ? `<span class="hop" style="--px:${spritePx(24, dpr)}px;--k:${spritePx(24, dpr) / 24}">${body}</span>` : body) + fx + flame;
 }
 
-function slotHtml(s: Slot, o: { foldMinis: boolean; dpr: number; heat: number }) {
+function slotHtml(s: Slot, o: { foldMinis: boolean; dpr: number; heat: number; now: number; hideTimer: boolean; react: string | null }) {
   const acc = s.id ? s.acc : null; // the empty placeholder wears nothing
   const m = (k: MiniKind) => mini(k, o.dpr, acc, s.ctx, o.heat);
   const dot = s.childDot ? '<i class="dot"></i>' : '';
+  const wait = o.hideTimer ? '' : waitLabel(s.waitingSinceMs, o.now);
   const minis = !s.miniCount ? '' : folds(s.miniCount, o.foldMinis) ? `<span class="badge" title="${s.miniCount} subagents">${m('working')}${s.miniCount}</span>` : `<div class="minis">${s.minis.map(m).join('')}</div>`;
-  return `<div class="ag${s.chip ? ' need' : ''}" style="width:${s.width}px" data-id="${esc(s.id)}"${s.id ? '' : ' title="No Claude Code sessions running"'}><div class="row1"><div class="pw">${mainSprite(s, acc, o)}${dot}</div>${minis}</div></div>`;
+  return `<div class="ag${s.chip ? ' need' : ''}${wait ? ' hasw' : ''}" style="width:${s.width}px" data-id="${esc(s.id)}"${s.id ? '' : ' title="No Claude Code sessions running"'}><div class="row1"><div class="pw">${mainSprite(s, acc, o)}${dot}</div>${minis}</div>${wait ? `<span class="wt">${wait}</span>` : ''}</div>`;
 }
 
 const cache = new Map<string, { el: HTMLElement; html: string }>();
@@ -72,9 +78,10 @@ function patch(parent: HTMLElement, items: { key: string; html: string }[]) {
 let prevOrder: string[] = [];
 let prevAcc: Map<string, number> | undefined;
 /** Draws the strip and returns its content width in logical px. */
-export function render(snap: Snapshot, root: HTMLElement, now = Date.now(), warnPct = 80) {
+const seenReact = new Map<string, number>();
+export function render(snap: Snapshot, root: HTMLElement, now = Date.now(), warnPct = 80, accOverrides: Record<string, string> = {}) {
   const dpr = window.devicePixelRatio || 1;
-  const lay = buildLayout(snap, prevOrder, prevAcc);
+  const lay = buildLayout(snap, prevOrder, prevAcc, accOverrides);
   prevAcc = lay.accs;
   publishAccessories(lay.accs);
   prevOrder = lay.slots.map(s => s.id);
@@ -82,9 +89,11 @@ export function render(snap: Snapshot, root: HTMLElement, now = Date.now(), warn
   root.classList.toggle('paused', !snap.visible);
   const meterEl = root.querySelector<HTMLElement>('#meter')!, agents = root.querySelector<HTMLElement>('#agents')!;
   patch(meterEl, [{ key: 'm', html: meterHtml(snap.usage, lay.hideReset, now) }]);
-  const o = { foldMinis: lay.foldMinis, dpr, heat: heatStep(snap.usage, warnPct) };
+  const o = { foldMinis: lay.foldMinis, dpr, heat: heatStep(snap.usage, warnPct), now, hideTimer: lay.hideTimer };
+  // a reaction is recorded even when not drawn, so it can't pop up later when the amber clears
+  const react = (s: Slot) => { const k = activeReaction(seenReact, s.id, s.reaction, now); return k && !s.chip && !s.unseen ? k : null; };
   patch(agents, [
-    ...lay.slots.map(s => ({ key: s.id || 'empty', html: slotHtml(s, o) })),
+    ...lay.slots.map(s => ({ key: s.id || 'empty', html: slotHtml(s, { ...o, react: react(s) }) })),
     ...(lay.more ? [{ key: 'more', html: `<div class="more${lay.more.needsYou ? ' need' : ''}">+${lay.more.count}</div>` }] : []),
   ]);
   return lay.width;

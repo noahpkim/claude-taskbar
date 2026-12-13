@@ -4,10 +4,10 @@ import type { AgentState, SessionView, Snapshot, SubagentView } from './contract
 
 export const MAX_SLOTS = 5;
 export type MiniKind = 'asleep' | 'working' | 'thinking' | 'needs-permission' | 'done';
-export interface Slot { id: string; project: string; acc: number; ctx: number; hot: boolean; state: AgentState; chip: boolean; amber: boolean; minis: MiniKind[]; miniCount: number; childDot: boolean; sweat: boolean; width: number }
+export interface Slot { id: string; project: string; acc: number; ctx: number; hot: boolean; state: AgentState; chip: boolean; amber: boolean; minis: MiniKind[]; miniCount: number; childDot: boolean; sweat: boolean; unseen: boolean; waitingSinceMs: number | null; reaction: SessionView['reaction']; width: number }
 export interface Layout {
   slots: Slot[]; more: { count: number; needsYou: boolean } | null;
-  foldMinis: boolean; hideReset: boolean; width: number; accs: Map<string, number>;
+  foldMinis: boolean; hideReset: boolean; hideTimer: boolean; width: number; accs: Map<string, number>;
 }
 
 const RANK: Record<AgentState, number> = {
@@ -40,12 +40,19 @@ const preferredAccessory = (folder: string) => {
  * Accessory per project: the folder-name hash's preferred one, or the next free one if another project already holds it.
  * A project keeps its accessory while it has a session, and its sessions share it. Sessions are taken in start order.
  */
-export function assignAccessories(sessions: SessionView[], prev: Map<string, number> = new Map()): Map<string, number> {
+export function assignAccessories(sessions: SessionView[], prev: Map<string, number> = new Map(), overrides: Record<string, string> = {}): Map<string, number> {
   const live = new Set(sessions.map(s => s.project));
-  const out = new Map([...prev].filter(([p]) => live.has(p)));
+  const pinned = new Map<string, number>();
+  for (const [p, name] of Object.entries(overrides)) {
+    const i = (ACCESSORIES as readonly string[]).indexOf(name);
+    if (i >= 0 && live.has(p)) pinned.set(p, i);
+  }
+  const reserved = new Set(pinned.values()); // auto picks stay off every accessory a live project chose
+  const out = new Map([...prev].filter(([p, i]) => live.has(p) && !pinned.has(p) && !reserved.has(i)));
+  for (const [p, i] of pinned) out.set(p, i);
   for (const s of [...sessions].sort((x, y) => x.startedAtMs - y.startedAtMs)) {
     if (out.has(s.project)) continue;
-    const taken = new Set(out.values());
+    const taken = new Set([...out.values(), ...reserved]);
     let h = preferredAccessory(s.project);
     for (let i = 0; i < ACCESSORIES.length && taken.has(h); i++) h = (h + 1) % ACCESSORIES.length; // more than 6 projects: share the preferred one
     out.set(s.project, h);
@@ -73,17 +80,18 @@ export function sharedAccessory(sessions: SessionView[], project: string): numbe
   return assignAccessories(sessions).get(project) ?? 0;
 }
 
-export function buildLayout(snap: Snapshot, prev: string[] = [], prevAcc?: Map<string, number>): Layout {
+export function buildLayout(snap: Snapshot, prev: string[] = [], prevAcc?: Map<string, number>, overrides: Record<string, string> = {}): Layout {
   const sorted = order(snap.sessions, prev);
-  const accs = assignAccessories(snap.sessions, prevAcc);
+  const accs = assignAccessories(snap.sessions, prevAcc, overrides);
   const toSlot = (s: SessionView): Slot => ({
     id: s.id, project: s.project, acc: accs.get(s.project) ?? 0, ctx: ctxStage(s.contextPct), hot: s.burnHot, state: s.state, chip: s.state === 'needs-permission',
     amber: s.state === 'needs-permission' || s.childNeedsYou,
     minis: s.subagents.slice(0, 4).map((a: SubagentView) => miniKind(a.state)), miniCount: s.subagents.length,
     childDot: s.childNeedsYou && s.state !== 'needs-permission',
-    sweat: snap.sweat && ['typing', 'searching', 'running', 'thinking'].includes(s.state), width: 32,
+    sweat: snap.sweat && ['typing', 'searching', 'running', 'thinking'].includes(s.state),
+    unseen: s.unseenDone && (s.state === 'done' || s.state === 'asleep'), waitingSinceMs: s.state === 'needs-permission' ? s.waitingSinceMs : null, reaction: s.reaction, width: 32,
   });
-  const empty: Slot = { id: '', project: '', acc: 0, ctx: 0, hot: false, state: 'asleep', chip: false, amber: false, minis: [], miniCount: 0, childDot: false, sweat: false, width: 32 };
+  const empty: Slot = { id: '', project: '', acc: 0, ctx: 0, hot: false, state: 'asleep', chip: false, amber: false, minis: [], miniCount: 0, childDot: false, sweat: false, unseen: false, waitingSinceMs: null, reaction: null, width: 32 };
   const all = sorted.length ? sorted.map(toSlot) : [empty];
   // steps: 0 full, 1 fold minis, 2 also compact meter, 3+ fewer slots
   const lv = [[false, false], [true, false], [true, true]];
@@ -101,7 +109,7 @@ export function buildLayout(snap: Snapshot, prev: string[] = [], prevAcc?: Map<s
     const width = PAD + (hideReset ? METER_COMPACT : METER) + GAP + slots.reduce((w, s) => w + s.width, 0)
       + SLOT_GAP * (slots.length - 1) + (more ? SLOT_GAP + MORE : 0);
     // shortcut: below one slot we stop and overflow, strip is clamped by Rust anyway
-    if (width <= snap.budgetPx || (step >= 2 && slots.length <= 1)) return { slots, more, foldMinis, hideReset, width, accs };
+    if (width <= snap.budgetPx || (step >= 2 && slots.length <= 1)) return { slots, more, foldMinis, hideReset, hideTimer: step >= 2, width, accs };
   }
 }
 export const STATS_CARD = { width: 300, height: 250 };

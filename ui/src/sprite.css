@@ -10,3 +10,15 @@
 .fl::before { content: ""; position: absolute; left: 0; top: 0; height: 100%; width: calc(var(--n) * var(--px, 8px)); background: inherit; background-size: 100% 100%; background-repeat: no-repeat; will-change: transform; animation: play calc(var(--n) / var(--fps) * 1s) steps(var(--n)) infinite; }
 .paused .fl::before { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) { .fl::before { animation: none; } }
+/* one-shot reaction: plays once, ends on the empty slide */
+.sp.once::before { animation-iteration-count: 1; animation-fill-mode: forwards; }
+@media (prefers-reduced-motion: reduce) { .sp.once { display: none; } .hop { animation: none; } }
+/* tests hop: per-frame offsets from states.json react-tests.hop_dy (20 frames at 8 fps), scaled by --k */
+.hop { position: relative; display: block; width: var(--px); height: var(--px); animation: hop 2.5s step-end 1; }
+@keyframes hop {
+  0% { transform: none } 10% { transform: translateY(calc(var(--k) * -1px)) } 15% { transform: translateY(calc(var(--k) * -2px)) }
+  20% { transform: translateY(calc(var(--k) * -3px)) } 30% { transform: translateY(calc(var(--k) * -2px)) } 35% { transform: translateY(calc(var(--k) * -1px)) }
+  40% { transform: none } 45% { transform: translateY(calc(var(--k) * -1px)) } 50% { transform: translateY(calc(var(--k) * -2px)) }
+  55% { transform: translateY(calc(var(--k) * -3px)) } 60% { transform: translateY(calc(var(--k) * -2px)) } 65% { transform: translateY(calc(var(--k) * -1px)) } 70% { transform: none }
+}
+.hop .ov { top: 0; left: 0; }

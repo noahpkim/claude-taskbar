@@ -1,5 +1,6 @@
 // Pure pieces of the Settings page: form HTML from state, and applying one control change.
 import type { HooksStatus, Settings } from './contract';
+import { ACCESSORIES } from './layout';
 
 export const WARN_MIN = 50, WARN_MAX = 95;
 type BoolKey = Exclude<{ [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings], never>;
@@ -38,4 +39,23 @@ export function hooksHtml(h: HooksStatus, busy = false): string {
   const detail = h.state === 'failed' && h.text ? `<div class="err" role="alert">${h.text.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!)}</div>` : '';
   return `<section><h2>Claude Code hooks</h2><div class="card"><div class="r tall"><span class="stat ${STATUS_CLASS[h.state]}"><i></i>${STATUS_TEXT[h.state]}</span><span class="grow"></span>${buttons}</div>${detail}</div>
     <p class="foot">Your settings file is backed up before any change.</p></section>`;
+}
+
+const escA = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+/** The new Settings after choosing `name` for a project; null = back to Auto. */
+export function applyAccessory(s: Settings, project: string, name: string | null): Settings {
+  const { [project]: _gone, ...rest } = s.accessories ?? {};
+  return { ...s, accessories: name ? { ...rest, [project]: name } : rest };
+}
+
+/** Rows: projects of the live sessions plus any already overridden; empty when there is nothing to pick for. */
+export function accessoriesHtml(s: Settings, liveProjects: string[]): string {
+  const chosen = s.accessories ?? {};
+  const projects = [...new Set([...liveProjects, ...Object.keys(chosen)])];
+  if (!projects.length) return '';
+  const row = (p: string) => `<div class="r acc" role="group" aria-label="Accessory for ${escA(p)}"><span class="pn" title="${escA(p)}">${escA(p)}</span><span class="grow"></span>`
+    + ACCESSORIES.map(a => `<button class="ab${chosen[p] === a ? ' on' : ''}" data-project="${escA(p)}" data-acc="${a}" aria-label="${a}" aria-pressed="${chosen[p] === a}" title="${a}"><i style="background-image:url(sprites/acc/icon-${a}.png)"></i></button>`).join('')
+    + `<button class="ab auto${chosen[p] ? '' : ' on'}" data-project="${escA(p)}" data-acc="" aria-pressed="${!chosen[p]}">Auto</button></div>`;
+  return `<section><h2>Pip accessories</h2><div class="card">${projects.map(row).join('')}</div></section>`;
 }

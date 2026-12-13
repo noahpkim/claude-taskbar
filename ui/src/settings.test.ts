@@ -3,11 +3,12 @@ import fixture from '../../src-tauri/tests/fixtures/snapshot.example.json';
 import type { Settings, Snapshot } from './contract';
 import { burnRow } from './cardView';
 import { ctxStage, heatStep } from './heat';
-import { buildLayout } from './layout';
-import { applyChange, hooksHtml, settingsHtml } from './settingsView';
+import { assignAccessories, buildLayout } from './layout';
+import { activeReaction, waitLabel } from './reactions';
+import { accessoriesHtml, applyAccessory, applyChange, hooksHtml, settingsHtml } from './settingsView';
 
 const snap = fixture as unknown as Snapshot;
-const defaults: Settings = { soundsPermission: true, soundsDone: true, toastPermission: true, toastDone: false, toastUsage: true, usageWarnPct: 80, startWithWindows: false };
+const defaults: Settings = { soundsPermission: true, soundsDone: true, toastPermission: true, toastDone: false, toastUsage: true, usageWarnPct: 80, startWithWindows: false, accessories: {} };
 
 describe('settings form', () => {
   it('renders one labelled control per setting with the stored values', () => {
@@ -58,5 +59,63 @@ describe('usage heat and context backpack', () => {
     expect(burnRow(s, 2)).toContain('class="fi"');
     expect(burnRow({ ...s, burnHot: false }, 2)).not.toContain('class="fi"');
     expect(burnRow({ ...s, burnShare: null }, 2)).toBe('');
+  });
+});
+
+describe('accessory override', () => {
+  const at = (project: string, i: number) => ({ ...snap.sessions[0], id: project, project, startedAtMs: i });
+  const ss = ['a', 'b', 'c'].map(at);
+  it('wins over auto-assignment; auto picks avoid every overridden accessory', () => {
+    const auto = assignAccessories(ss);
+    const taken = auto.get('b')!; // override a to what b would get
+    const out = assignAccessories(ss, auto, { a: ['cap', 'headphones', 'glasses', 'bow', 'beanie', 'crown'][taken] });
+    expect(out.get('a')).toBe(taken);
+    expect(out.get('b')).not.toBe(taken);
+    expect(new Set(out.values()).size).toBe(3);
+  });
+  it('ignores unknown names and projects that are not live', () => {
+    expect(assignAccessories(ss, undefined, { a: 'tophat', ghost: 'crown' })).toEqual(assignAccessories(ss));
+  });
+  it('picker lists live and overridden projects; Auto clears the override', () => {
+    const s = applyAccessory(defaults, 'old', 'crown');
+    const h = accessoriesHtml(s, ['api']);
+    expect(h).toContain('data-project="api"');
+    expect(h).toContain('data-project="old"');
+    expect(h.match(/data-acc="crown"[^>]*>/g)![1]).toContain('aria-pressed="true"'); // old wears the crown
+    expect(applyAccessory(s, 'old', null).accessories).toEqual({});
+    expect(accessoriesHtml(defaults, [])).toBe('');
+  });
+});
+
+describe('reactions and the wait timer', () => {
+  const r = { kind: 'push' as const, atMs: 100_000 };
+  it('plays once for its own 2.5 s and never again', () => {
+    const seen = new Map<string, number>();
+    expect(activeReaction(seen, 's', r, 101_000)).toBe('push');
+    expect(activeReaction(seen, 's', r, 101_500)).toBe('push'); // re-render inside the window
+    expect(activeReaction(seen, 's', r, 103_000)).toBeNull();
+    expect(activeReaction(seen, 's', { ...r, atMs: 110_000 }, 110_100)).toBe('push'); // a new atMs plays
+  });
+  it('ignores a reaction older than 10 s at first sight (restart), but not at the 10 s edge', () => {
+    expect(activeReaction(new Map(), 's', r, 100_000 + 10_001)).toBeNull();
+    expect(activeReaction(new Map(), 's', r, 101_000)).toBe('push');
+    expect(activeReaction(new Map(), 's', null, 101_000)).toBeNull();
+  });
+  it('a reaction seen while amber is spent', () => {
+    const seen = new Map<string, number>();
+    activeReaction(seen, 's', r, 100_500); // drawn nowhere (amber), but recorded
+    expect(seen.get('s')).toBe(100_000);
+    expect(activeReaction(seen, 's', r, 103_000)).toBeNull();
+  });
+  it('timer format: hidden under a minute, 1m..59m, then 1h+', () => {
+    const f = (min: number, sec = 0) => waitLabel(0, min * 60_000 + sec * 1000);
+    expect([f(0, 59), f(1), f(4, 30), f(59, 59), f(60), f(300)]).toEqual(['', '1m', '4m', '59m', '1h+', '1h+']);
+    expect(waitLabel(null, 5e6)).toBe('');
+  });
+  it('the layout carries sign, timer and reaction only where they apply', () => {
+    const s = (state: string, extra: object) => ({ ...snap.sessions[0], id: state, project: state, state, ...extra }) as unknown as typeof snap.sessions[0];
+    const l = buildLayout({ ...snap, sessions: [s('done', { unseenDone: true }), s('typing', { unseenDone: true }), s('needs-permission', { waitingSinceMs: 5 }), s('typing', { id: 'w', waitingSinceMs: 5 })] });
+    expect(l.slots.map(x => x.unseen)).toEqual([true, false, false, false]);
+    expect(l.slots.map(x => x.waitingSinceMs)).toEqual([null, null, 5, null]);
   });
 });

@@ -1,4 +1,4 @@
-// Browser-only dev mode: ?mock[&states=needs-permission,typing,...][&theme=light][&budget=360][&usage=unavailable|stale][&subs=N][&long=1][&usage=93][&hooks=installed|outdated|not-installed|failed][&ctx=45,75,95][&hot=0][&card=0]
+// Browser-only dev mode: ?mock[&states=needs-permission,typing,...][&theme=light][&budget=360][&usage=unavailable|stale][&subs=N][&long=1][&usage=93][&hooks=installed|outdated|not-installed|failed][&ctx=45,75,95][&hot=0][&card=0][&unseen=1][&wait=4][&react=commit|push|tests][&accs=api-server:crown]
 import { mockIPC } from '@tauri-apps/api/mocks';
 import fixture from '../../src-tauri/tests/fixtures/snapshot.example.json';
 import type { AgentState, Settings, Snapshot, Stats } from './contract';
@@ -38,8 +38,12 @@ export async function installMock() {
   if (q.get('hot')) { const i = +q.get('hot')!; snap.sessions.forEach((s, j) => { s.burnHot = j === i; s.burnShare = j === i ? 0.62 : 0.2; }); }
   if (q.get('usage') === 'unavailable') { snap.usage.status = 'unavailable'; snap.usage.reason = 'network'; snap.usage.fiveHour = null; snap.usage.sevenDay = null; snap.usage.nextPollAtMs = Date.now() + 4 * 60_000; }
   if (q.get('usage') === 'stale') { snap.usage.status = 'stale'; snap.usage.fetchedAtMs = Date.now() - 12 * 60_000; }
+  // sprint 6 states: unseen=<i> (done, not seen), wait=<minutes> (amber timer), react=commit|push|tests (on session 0, now)
+  if (q.get('unseen')) { const s = snap.sessions[+q.get('unseen')!]; if (s) { s.state = 'done'; s.unseenDone = true; } }
+  if (q.get('wait')) for (const s of snap.sessions) if (s.state === 'needs-permission') s.waitingSinceMs = Date.now() - +q.get('wait')! * 60_000;
+  if (q.get('react') && snap.sessions[0]) snap.sessions[0].reaction = { kind: q.get('react') as 'commit', atMs: Date.now() };
   const card = q.get('card');
-  let settings: Settings = { soundsPermission: true, soundsDone: true, toastPermission: true, toastDone: false, toastUsage: true, usageWarnPct: 80, startWithWindows: true };
+  let settings: Settings = { soundsPermission: true, soundsDone: true, toastPermission: true, toastDone: false, toastUsage: true, usageWarnPct: 80, startWithWindows: true, accessories: Object.fromEntries((q.get('accs') ?? '').split(',').filter(Boolean).map(x => x.split(':'))) };
   mockIPC((cmd, args) => {
     if (cmd === 'get_snapshot') return snap;
     if (cmd === 'get_stats') return STATS;

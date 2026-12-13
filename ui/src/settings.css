@@ -31,3 +31,10 @@ button:disabled { opacity: .5; cursor: default; }
 .err { color: var(--crit); font-size: 12px; line-height: 15px; padding: 0 12px 8px; }
 .foot { margin-top: 4px; color: var(--text-2); font-size: 12px; }
 #msg { color: var(--crit); font-size: 12px; min-height: 15px; }
+/* accessory picker */
+.r.acc { gap: 4px; min-height: 40px; }
+.pn { width: 82px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ab { width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border: 2px solid transparent; background: none; border-radius: var(--r-1); }
+.ab i { width: 24px; height: 24px; background-size: 24px 24px; image-rendering: pixelated; }
+.ab.auto { width: auto; padding: 0 8px; height: 28px; font-size: 12px; margin-left: 4px; color: var(--text-2); }
+.ab.on { border-color: var(--accent); background: var(--btn); color: var(--text); }

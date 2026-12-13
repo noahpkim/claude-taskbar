@@ -127,12 +127,37 @@ fn restore_window(saved: &mut Vec<SavedWindow>, s: &mut Session) {
     s.window = Some(WindowRef { pid: w.window_pid, hwnd: w.hwnd });
 }
 
+fn command_failed(r: &Option<Value>) -> bool {
+    let Some(o) = r.as_ref().and_then(Value::as_object) else { return false };
+    o.get("is_error").and_then(Value::as_bool) == Some(true) || o.get("success").and_then(Value::as_bool) == Some(false)
+        || o.get("interrupted").and_then(Value::as_bool) == Some(true) || o.get("error").is_some_and(|e| !e.is_null())
+}
+
+/// Whole-word phrase match on a lowercased, whitespace-collapsed command (like \\bgit\\s+push\\b).
+fn has_phrase(cmd: &str, phrase: &str) -> bool {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    cmd.match_indices(phrase).any(|(i, m)| {
+        !cmd[..i].chars().next_back().is_some_and(word) && !cmd[i + m.len()..].chars().next().is_some_and(word)
+    })
+}
+
+/// push beats commit beats tests when a chained command contains several.
+pub fn reaction_kind(command: &str) -> Option<ReactionKind> {
+    let c = command.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");
+    let any = |ps: &[&str]| ps.iter().any(|p| has_phrase(&c, p));
+    if any(&["git push"]) { Some(ReactionKind::Push) }
+    else if any(&["git commit"]) { Some(ReactionKind::Commit) }
+    else if any(&["cargo test", "npm test", "npm run test", "pnpm test", "yarn test", "npx vitest", "npx jest", "vitest", "jest",
+        "pytest", "go test", "dotnet test", "mvn test", "gradle test"]) { Some(ReactionKind::Tests) }
+    else { None }
+}
+
 fn new_session(h: &Hook, now: u64, adopted: bool) -> Session {
     let cwd = h.cwd.clone().unwrap_or_default();
     Session { id: h.session_id.clone(), project: project_of(&cwd), cwd, own: Asleep, pid: None,
         created_ms: None, window: None, adopted, started_ms: now, turn_started_ms: None,
         last_event_ms: now, transcript_path: None, tool: None, open_tools: vec![], pending: None,
-        subagents: vec![], done_at_ms: None, error_at_ms: None, metrics: None, spawn_queue: vec![] }
+        subagents: vec![], done_at_ms: None, error_at_ms: None, metrics: None, unseen_done: false, reaction: None, spawn_queue: vec![] }
 }
 
 fn notify_for(s: &Session, kind: NotifyKind, sub_idx: Option<usize>, sounds: bool) -> Notify {
@@ -180,12 +205,19 @@ fn hook(st: &mut State, h: Hook, now: u64) -> Vec<Effect> {
         None if h.event != H::SessionStart && !adopts(&h) => return vec![],
         None => { st.sessions.push(new_session(&h, now, h.event != H::SessionStart)); st.sessions.len() - 1 }
     };
+    let fg = st.foreground;
     let s = &mut st.sessions[idx];
     if s.adopted && s.window.is_none() && h.event != H::SessionStart { restore_window(&mut st.saved, s); }
     s.last_event_ms = now;
     if let Some(c) = h.cwd.as_ref().filter(|c| !c.is_empty()) { s.cwd = c.clone(); s.project = project_of(c); }
     if h.transcript_path.is_some() { s.transcript_path = h.transcript_path.clone(); }
     let mut fx = vec![Effect::Changed];
+
+    // a successful shell command: PostToolUse only (failures arrive as PostToolUseFailure), and not when the payload flags an error
+    if h.event == H::PostToolUse && matches!(h.tool_name.as_deref(), Some("Bash" | "PowerShell")) && !command_failed(&h.tool_response) {
+        let cmd = h.tool_input.as_ref().and_then(|i| i["command"].as_str()).unwrap_or_default();
+        if let Some(kind) = reaction_kind(cmd) { s.reaction = Some(Reaction { kind, at_ms: now }); }
+    }
 
     if h.event == H::PreToolUse && h.agent_id.is_none() && matches!(h.tool_name.as_deref(), Some("Agent" | "Task")) {
         let i = h.tool_input.as_ref();
@@ -208,7 +240,7 @@ fn hook(st: &mut State, h: Hook, now: u64) -> Vec<Effect> {
         }
         H::UserPromptSubmit => {
             s.own = Thinking; s.turn_started_ms = Some(now); s.pending = None; s.tool = None;
-            s.open_tools.clear(); s.done_at_ms = None; s.error_at_ms = None;
+            s.open_tools.clear(); s.done_at_ms = None; s.error_at_ms = None; s.unseen_done = false;
         }
         H::SubagentStart => if let Some(id) = &h.agent_id {
             if !s.subagents.iter().any(|a| &a.id == id) {
@@ -224,6 +256,8 @@ fn hook(st: &mut State, h: Hook, now: u64) -> Vec<Effect> {
             s.pending = None; s.open_tools.clear(); s.tool = None;
             if h.background_busy { s.own = Thinking; } else {
                 s.own = Done; s.done_at_ms = Some(now);
+                // finishing while its window is already in front is not news
+                s.unseen_done = !s.window.is_some_and(|w| w.hwnd == fg);
                 let turn_ms = now.saturating_sub(s.turn_started_ms.unwrap_or(now));
                 fx.push(Effect::Notify(Notify { kind: NotifyKind::Done, session_id: s.id.clone(),
                     title: format!("{} finished", s.project), body: format!("Took {}", fmt_dur(turn_ms)),
@@ -393,6 +427,15 @@ fn reduce_input(state: &mut State, input: Input, now_ms: u64) -> Vec<Effect> {
         }
         Input::Prefs(p) => { state.prefs = Prefs { usage_warn_pct: p.usage_warn_pct.clamp(50, 95), ..p }; vec![Effect::Changed] }
         Input::Sounds(b) => { state.prefs.sounds_permission = b; state.prefs.sounds_done = b; vec![Effect::Changed] }
+        Input::Foreground(hwnd) => {
+            state.foreground = hwnd;
+            let mut cleared = false;
+            for s in state.sessions.iter_mut().filter(|s| s.unseen_done && s.window.is_some_and(|w| w.hwnd == hwnd)) {
+                s.unseen_done = false;
+                cleared = true;
+            }
+            if cleared { vec![Effect::Changed] } else { vec![] }
+        }
         Input::Refresh => vec![Effect::Changed],
     }
 }
@@ -417,6 +460,10 @@ fn session_view(s: &Session) -> SessionView {
         pending: pend.map(|p| PendingView { tool_name: p.tool_name.clone(), target: target(&p.input) }),
         started_at_ms: s.started_ms, turn_started_at_ms: s.turn_started_ms, last_event_at_ms: s.last_event_ms,
         adopted: s.adopted, can_focus: s.window.is_some(), context_pct: s.metrics.and_then(|m| m.context_pct),
+        unseen_done: s.unseen_done, reaction: s.reaction,
+        waiting_since_ms: (best == NeedsPermission).then(|| {
+            s.pending.iter().chain(s.subagents.iter().filter_map(|a| a.pending.as_ref())).filter(|p| p.due_ms.is_none()).map(|p| p.since_ms).min()
+        }).flatten(),
         burn_share: None, burn_hot: false, cache_hit_pct: s.metrics.and_then(|m| m.cache_hit_pct),
         subagents: s.subagents.iter().map(|a| SubagentView { id: a.id.clone(), kind: a.agent_type.clone(),
             state: a.state, tool: a.tool.clone(), started_at_ms: a.started_ms, label: a.label.clone() }).collect(),
@@ -997,6 +1044,91 @@ mod tests {
         let mut st = State { saved: vec![SavedWindow { session_id: "other".into(), ..saved(created) }], ..State::default() };
         ev(&mut st, post, 1);
         assert_eq!((sess(&st, "s1").window, st.saved.len()), (None, 1));
+    }
+    #[test] fn unseen_done_sets_on_stop_and_clears_on_foreground_prompt_or_end() {
+        let start = |st: &mut State, hwnd: i64| ev(st, json!({"hook_event_name":"SessionStart","session_id":"s1","cwd":"C:/p/x",
+            "widget":{"claude_pid":null,"window_pid":9,"hwnd":hwnd}}), 0);
+        let unseen = |st: &State| snapshot(st, 0, &SnapshotEnv::default()).sessions[0].unseen_done;
+        let mut st = State::default();
+        start(&mut st, 500);
+        assert!(!unseen(&st));
+        plain(&mut st, "UserPromptSubmit", 100);
+        plain(&mut st, "Stop", 20_000);
+        assert!(unseen(&st), "turn finished");
+        reduce(&mut st, Input::Foreground(999), 21_000);
+        assert!(unseen(&st), "another window in front: still unseen");
+        tick_at(&mut st, 40_000, &[]);
+        assert_eq!(sess(&st, "s1").own, Asleep);
+        assert!(unseen(&st), "decaying to asleep does not clear it");
+        assert!(!reduce(&mut st, Input::Foreground(500), 41_000).is_empty());
+        assert!(!unseen(&st), "its window came to the front");
+        // a new prompt clears it too
+        reduce(&mut st, Input::Foreground(1), 49_000);
+        plain(&mut st, "Stop", 50_000);
+        assert!(unseen(&st));
+        plain(&mut st, "UserPromptSubmit", 60_000);
+        assert!(!unseen(&st));
+        // finishing while its window is already in front is not news
+        reduce(&mut st, Input::Foreground(500), 61_000);
+        plain(&mut st, "Stop", 70_000);
+        assert!(!unseen(&st));
+        // background work keeps the turn open: not done, not unseen
+        let mut st = State::default();
+        start(&mut st, 500);
+        ev(&mut st, json!({"hook_event_name":"Stop","session_id":"s1","background_tasks":[1]}), 5);
+        assert!(!unseen(&st));
+        // session end removes it
+        plain(&mut st, "SessionEnd", 9);
+        assert!(st.sessions.is_empty());
+    }
+    #[test] fn waiting_since_is_the_amber_start_and_null_otherwise() {
+        let mut st = started();
+        let w = |st: &State| snapshot(st, 0, &SnapshotEnv::default()).sessions[0].waiting_since_ms;
+        assert_eq!(w(&st), None);
+        ev(&mut st, json!({"hook_event_name":"PermissionRequest","session_id":"s1","tool_name":"Bash","tool_input":{"command":"x"}}), 1_000);
+        assert_eq!(w(&st), None, "still inside the grace period");
+        reduce(&mut st, Input::Refresh, 1_000 + PERMISSION_GRACE_MS);
+        assert_eq!(w(&st), Some(1_000));
+        reduce(&mut st, Input::Refresh, 9_000);
+        assert_eq!(w(&st), Some(1_000), "stable while waiting");
+        plain(&mut st, "Stop", 10_000);
+        assert_eq!(w(&st), None);
+    }
+    fn bash_done(st: &mut State, event: &str, cmd: &str, resp: Value, now: u64) {
+        ev(st, json!({"hook_event_name":event,"session_id":"s1","tool_name":"Bash","tool_use_id":"t","tool_input":{"command":cmd},"tool_response":resp}), now);
+    }
+    fn reaction(st: &State) -> Option<(ReactionKind, u64)> {
+        snapshot(st, 0, &SnapshotEnv::default()).sessions[0].reaction.map(|r| (r.kind, r.at_ms))
+    }
+    #[test] fn reactions_detect_commit_push_tests_on_success_only() {
+        use ReactionKind::*;
+        let mut st = started();
+        assert_eq!(reaction(&st), None);
+        bash_done(&mut st, "PostToolUse", "git commit -m \"wip\"", json!({"stdout":"ok"}), 100);
+        assert_eq!(reaction(&st), Some((Commit, 100)));
+        bash_done(&mut st, "PostToolUse", "cargo test --lib", json!({}), 200);
+        assert_eq!(reaction(&st), Some((Tests, 200)), "only the latest is kept");
+        bash_done(&mut st, "PostToolUse", "git add -A && git commit -m x && git push origin main", json!({}), 300);
+        assert_eq!(reaction(&st), Some((Push, 300)), "chained: push beats commit");
+        bash_done(&mut st, "PostToolUse", "cd x && git  commit -am y && npm run test", json!({}), 400);
+        assert_eq!(reaction(&st), Some((Commit, 400)), "commit beats tests, whitespace collapsed");
+        // failures change nothing
+        bash_done(&mut st, "PostToolUseFailure", "git push", json!({}), 500);
+        bash_done(&mut st, "PostToolUse", "git push", json!({"is_error":true}), 600);
+        bash_done(&mut st, "PostToolUse", "git push", json!({"interrupted":true}), 650);
+        assert_eq!(reaction(&st), Some((Commit, 400)));
+        // unrelated commands, lookalikes and other tools
+        for c in ["git status", "git pushd", "echo hi", "cargo testing", "mypytest", "git log --grep push"] {
+            bash_done(&mut st, "PostToolUse", c, json!({}), 700);
+        }
+        assert_eq!(reaction(&st), Some((Commit, 400)));
+        ev(&mut st, json!({"hook_event_name":"PostToolUse","session_id":"s1","tool_name":"Read","tool_input":{"command":"git push"}}), 800);
+        assert_eq!(reaction(&st), Some((Commit, 400)));
+        for (c, k) in [("pytest -q", Tests), ("go test ./...", Tests), ("npx vitest run", Tests), ("dotnet test", Tests), ("pnpm test", Tests), ("yarn test", Tests), ("npx jest", Tests), ("mvn test", Tests), ("gradle test", Tests)] {
+            assert_eq!(reaction_kind(c), Some(k), "{c}");
+        }
+        ev(&mut st, json!({"hook_event_name":"PostToolUse","session_id":"s1","tool_name":"PowerShell","tool_input":{"command":"git push"}}), 900);
+        assert_eq!(reaction(&st), Some((Push, 900)), "PowerShell counts; a missing tool_response is a success");
     }
     #[test] fn sounds_input() {
         let mut st = State::default();

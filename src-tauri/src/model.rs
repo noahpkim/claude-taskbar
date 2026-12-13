@@ -55,6 +55,7 @@ pub struct Hook {
     pub tool_name: Option<String>,
     pub tool_use_id: Option<String>,
     pub tool_input: Option<Value>,
+    pub tool_response: Option<Value>,
     pub notification_type: Option<String>,
     pub background_busy: bool,
     pub widget: Option<WidgetInfo>,
@@ -79,7 +80,7 @@ impl Hook {
             event, session_id,
             agent_id: s("agent_id"), agent_type: s("agent_type"), cwd: s("cwd"),
             transcript_path: s("transcript_path"), tool_name: s("tool_name"),
-            tool_use_id: s("tool_use_id"), tool_input: o.get("tool_input").cloned(),
+            tool_use_id: s("tool_use_id"), tool_input: o.get("tool_input").cloned(), tool_response: o.get("tool_response").cloned(),
             notification_type: s("notification_type"),
             background_busy: busy("background_tasks") || busy("session_crons"),
             widget: o.get("widget").and_then(|w| serde_json::from_value(w.clone()).ok()),
@@ -102,6 +103,15 @@ pub struct Pending {
     /// grace period: until this time a PermissionRequest stays invisible (auto-mode classifiers approve within seconds)
     pub due_ms: Option<u64>,
 }
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReactionKind { Commit, Push, Tests }
+
+/// The latest successful git commit / push / test run of a session (the UI plays it once per `at_ms`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reaction { pub kind: ReactionKind, pub at_ms: u64 }
 
 /// Focus info remembered across widget restarts (winstore.rs).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -130,6 +140,9 @@ pub struct Session {
     pub open_tools: Vec<OpenTool>, pub pending: Option<Pending>,
     pub subagents: Vec<Subagent>, pub done_at_ms: Option<u64>, pub error_at_ms: Option<u64>,
     pub metrics: Option<SessionMetrics>,
+    /// a turn finished and the user has not looked at the session's window since
+    pub unseen_done: bool,
+    pub reaction: Option<Reaction>,
     /// (subagent_type, description) from the parent's spawn calls, waiting for their SubagentStart (FIFO)
     pub spawn_queue: Vec<(String, String)>,
 }
@@ -170,6 +183,8 @@ impl Default for UsageView {
 
 pub struct State {
     pub sessions: Vec<Session>, pub usage: UsageView, pub sweat: bool, pub prefs: Prefs,
+    /// the window that last came to the front (0 = unknown)
+    pub foreground: i64,
     /// loaded from windows.json, waiting for their session to send an event
     pub saved: Vec<SavedWindow>,
     /// (session_id, ended_at_ms): late events for these are ignored for a minute
@@ -178,7 +193,7 @@ pub struct State {
     pub usage_alert: Option<(Option<u64>, bool)>,
 }
 impl Default for State {
-    fn default() -> Self { State { sessions: vec![], usage: UsageView::default(), sweat: false, prefs: Prefs::default(), saved: vec![], ended: vec![], usage_alert: None } }
+    fn default() -> Self { State { sessions: vec![], usage: UsageView::default(), sweat: false, prefs: Prefs::default(), foreground: 0, saved: vec![], ended: vec![], usage_alert: None } }
 }
 
 #[derive(Default, Clone, Debug)]
@@ -196,7 +211,7 @@ pub struct SessionMetrics { pub context_pct: Option<u8>, pub cache_hit_pct: Opti
 #[derive(Default, Clone, Debug)]
 pub struct Facts { pub sessions: HashMap<String, SessionFacts> }
 
-pub enum Input { Hook(Hook), Tick(Facts), UsageChanged(UsageView), Prefs(Prefs), Sounds(bool) /* legacy: both sound flags; the tray/app callers move to Prefs */, Refresh /* env changed: re-emit */ }
+pub enum Input { Hook(Hook), Tick(Facts), UsageChanged(UsageView), Prefs(Prefs), Foreground(i64) /* a window came to the front */, Sounds(bool) /* legacy: both sound flags; the tray/app callers move to Prefs */, Refresh /* env changed: re-emit */ }
 
 /// Settings the core needs (the rest of Settings lives in config.json and the shell).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -265,6 +280,11 @@ pub struct SessionView {
     /// share (0..1) of all live sessions' tokens over the last 60 min; None when there are none
     pub burn_share: Option<f64>, pub burn_hot: bool,
     pub cache_hit_pct: Option<u8>,
+    /// a turn finished and its window has not been in front since
+    pub unseen_done: bool,
+    /// when the session started waiting for the user (needs-permission), else null
+    pub waiting_since_ms: Option<u64>,
+    pub reaction: Option<Reaction>,
     pub subagents: Vec<SubagentView>,
 }
 

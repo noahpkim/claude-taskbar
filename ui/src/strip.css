@@ -34,3 +34,5 @@ html, body { background: transparent; overflow: hidden; user-select: none; curso
 .more.need { background: var(--chip-bg); color: var(--chip-fg); box-shadow: 0 0 0 1px var(--chip-edge); }
 .mw { position: relative; display: block; width: 14px; height: 14px; }
 .mw .ov { top: 0; left: 0; }
+.ag .wt { font: 600 10px/10px var(--font); font-variant-numeric: tabular-nums; color: var(--warn); margin-top: 2px; letter-spacing: .01em; }
+.ag.hasw { padding-top: 4px; padding-bottom: 4px; }

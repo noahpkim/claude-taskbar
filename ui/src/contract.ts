@@ -12,6 +12,9 @@ export interface SessionView {
   adopted: boolean; canFocus: boolean;
   contextPct: number | null; // latest message tokens / model window, 0-100
   burnShare: number | null; burnHot: boolean; // share of all sessions' tokens over 60 min (0..1); burnHot = the single top session at >= 0.5 with 2+ active
+  unseenDone: boolean; // a turn finished and the session's window has not been in front since
+  waitingSinceMs: number | null; // when needs-permission began, else null
+  reaction: { kind: 'commit' | 'push' | 'tests'; atMs: number } | null; // latest successful one; play once per atMs
   cacheHitPct: number | null; // cache_read / (input + cache_read + cache_creation) over the last 20 assistant messages
   subagents: SubagentView[];
 }
@@ -55,5 +58,6 @@ export interface Settings {
   toastPermission: boolean; toastDone: boolean; toastUsage: boolean;
   usageWarnPct: number; // 50..95
   startWithWindows: boolean;
+  accessories: Record<string, string>; // project name -> accessory name (design/sprites/accessories.json); default {}
 }
 export interface HooksStatus { state: 'installed' | 'not-installed' | 'outdated' | 'failed'; text: string }
