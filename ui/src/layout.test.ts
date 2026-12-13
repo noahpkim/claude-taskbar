@@ -56,10 +56,17 @@ describe('layout', () => {
     expect(folds(2, false)).toBe(false);
     expect(buildLayout(withSessions([sess('a', 'typing', 0, [one])], 300)).slots[0].miniCount).toBe(1);
   });
-  it('orders by urgency, keeps slots stable within a class', () => {
-    const ss = [sess('a', 'asleep'), sess('b', 'typing', 1), sess('c', 'needs-permission'), sess('d', 'typing', 2)];
-    expect(order(ss).map(s => s.id)).toEqual(['c', 'd', 'b', 'a']);
-    expect(order(ss, ['b', 'd']).map(s => s.id)).toEqual(['c', 'b', 'd', 'a']);
+  it('keeps slots where they were regardless of state; new sessions join on the right by start time', () => {
+    const at = (s: SessionView, t: number) => ({ ...s, startedAtMs: t });
+    const ss = [at(sess('a', 'asleep'), 4), at(sess('b', 'typing'), 1), at(sess('c', 'needs-permission'), 3), at(sess('d', 'typing'), 2)];
+    expect(order(ss).map(s => s.id)).toEqual(['b', 'd', 'c', 'a']);
+    expect(order(ss, ['c', 'a']).map(s => s.id)).toEqual(['c', 'a', 'b', 'd']);
+  });
+  it('a hidden session that needs you takes a visible slot without reordering the rest', () => {
+    const ss = ['a', 'b', 'c', 'd', 'e'].map(i => sess(i, 'typing')).concat(sess('f', 'needs-permission'));
+    const L = buildLayout(withSessions(ss, 1000));
+    expect(L.slots.map(s => s.id)).toEqual(['a', 'b', 'c', 'd', 'f']);
+    expect(L.more).toEqual({ count: 1, needsYou: false });
   });
   it('caps at 5 slots and folds the rest into +N (amber if hidden one needs you)', () => {
     const ss = ['a', 'b', 'c', 'd', 'e'].map(i => sess(i, 'typing')).concat(sess('f', 'stale'));

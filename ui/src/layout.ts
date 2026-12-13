@@ -17,13 +17,11 @@ export const miniKind = (s: AgentState): MiniKind =>
   s === 'typing' || s === 'searching' || s === 'running' ? 'working'
   : s === 'thinking' || s === 'needs-permission' || s === 'done' ? s : 'asleep';
 
-/** Urgency order; ties keep the previous slot position (stable), new sessions by latest event. */
+/** Stable order: sessions keep their previous slot, new ones join on the right in start order.
+ *  (Sorting by state made Pips swap places on every state change.) */
 export function order(sessions: SessionView[], prev: string[] = []): SessionView[] {
-  const pos = (id: string) => { const i = prev.indexOf(id); return i < 0 ? -1 : i; };
-  return [...sessions].sort((a, b) =>
-    RANK[a.state] - RANK[b.state]
-    || (pos(a.id) < 0 ? 0 : 1) - (pos(b.id) < 0 ? 0 : 1)
-    || (pos(a.id) >= 0 ? pos(a.id) - pos(b.id) : b.lastEventAtMs - a.lastEventAtMs));
+  const pos = (id: string) => { const i = prev.indexOf(id); return i < 0 ? Infinity : i; };
+  return [...sessions].sort((a, b) => (pos(a.id) - pos(b.id)) || (a.startedAtMs - b.startedAtMs));
 }
 
 const METER = 95, METER_COMPACT = 52, PAD = 12, GAP = 16, SLOT_GAP = 10, MORE = 28, BADGE = 24, SLOT_PAD = 8, MINI_GAP = 2;
@@ -93,9 +91,12 @@ export function buildLayout(snap: Snapshot, prev: string[] = [], prevAcc?: Map<s
   for (let step = 0; ; step++) {
     const [foldMinis, hideReset] = lv[Math.min(step, 2)];
     if (step > 2) shown--; // c4: fold lowest urgency into +N
-    const vis = all.slice(0, Math.max(shown, 1));
+    // urgency only picks WHICH slots stay visible (needs-you never folds into +N); they keep their stable order
+    const urg = (s: Slot) => (s.amber ? -1 : RANK[s.state]);
+    const keep = new Set([...all.keys()].sort((i, j) => urg(all[i]) - urg(all[j]) || i - j).slice(0, Math.max(shown, 1)));
+    const vis = all.filter((_, i) => keep.has(i));
     const slots = vis.map(s => ({ ...s, width: baseWidth(s, foldMinis) }));
-    const hidden = all.slice(vis.length);
+    const hidden = all.filter((_, i) => !keep.has(i));
     const more = hidden.length ? { count: hidden.length, needsYou: hidden.some(s => s.amber) } : null;
     const width = PAD + (hideReset ? METER_COMPACT : METER) + GAP + slots.reduce((w, s) => w + s.width, 0)
       + SLOT_GAP * (slots.length - 1) + (more ? SLOT_GAP + MORE : 0);
