@@ -12,8 +12,17 @@ Each session gets its own **Pip**, a little pixel character with its own accesso
 - **Pips that overheat.** As your plan nears its limit every Pip turns redder, starts sweating, and pants at 97%.
 
   ![heat steps](design/readme/heat.png)
-- **Permission alerts.** When a session needs you, its Pip turns amber and waves, with an optional chime and a Windows toast. Click a Pip and that session's terminal comes to the front; click again to minimize it. The widget never approves anything for you.
-- **A sprite per session, a mini per subagent.** Up to 5 sessions are shown, then a "+N" chip. Minis appear when a subagent starts and vanish when it finishes.
+- **Permission alerts.** When a session needs you, its Pip turns amber and waves, with an optional chime and a Windows toast. A small timer under it ("4m") shows how long it has been waiting. Click a Pip and that session's terminal comes to the front; click again to minimize it. The widget never approves anything for you.
+- **Pip celebrates your wins.** When a command succeeds, that session's Pip reacts once. A failed command gets nothing.
+
+  | `git commit` | `git push` | tests pass | done, not seen yet |
+  |:---:|:---:|:---:|:---:|
+  | ![commit: Pip plants a flag](design/readme/react-commit.gif) | ![push: a rocket launches](design/readme/react-push.gif) | ![tests: confetti and a hop](design/readme/react-tests.gif) | ![done sign](design/readme/done-sign.gif) |
+  | plants a flag | launches a rocket | confetti and a hop | holds a check sign |
+
+  Tests are spotted from `cargo test`, `npm test`, `pytest`, `go test`, vitest, jest and friends.
+- **Done until you've looked.** If a session finishes while you're in another window, its Pip holds up a check sign (and plants it beside him once he dozes off). It stays until you bring that terminal to the front or send it a new message, so you can see at a glance which sessions finished without you.
+- **A sprite per session, a mini per subagent.** Up to 5 sessions are shown, then a "+N" chip. Pips keep their places; a session only moves when it needs you and would otherwise be hidden. Minis appear when a subagent starts and vanish when it finishes.
 - **Context backpack.** Pip carries a pack that fills up with the session's context window, so you can see a compaction coming.
 - **Burn flame.** The session eating most of your last hour gets a small blue flame.
 - **Hover card.** Project, current tool and file or command, elapsed time, subagents, context %, cache hit rate, share of your last hour, tokens and estimated cost.
@@ -23,7 +32,7 @@ Each session gets its own **Pip**, a little pixel character with its own accesso
 
   ![stats popover](design/readme/stats.png)
 - **Done toast and chime** when a session finishes.
-- **Settings.** Right-click the widget (or use the tray menu): sounds and toasts per event, the usage warning level, start with Windows, and hook install/repair.
+- **Settings.** Right-click the widget (or use the tray menu): sounds and toasts per event, the usage warning level, start with Windows, hook install/repair, and **Pip accessories**, where you pick each project's accessory yourself (say, the crown for your main project) or leave it on Auto.
 
   ![settings](design/readme/settings.png)
 
