@@ -118,5 +118,84 @@
   ],
   "frames": 2,
   "fps": 6
+ },
+ "sign-done": {
+  "size": [
+   24,
+   24
+  ],
+  "frames": 4,
+  "fps": 6,
+  "loop": true,
+  "path": "seen/sign-done.png",
+  "over": "done"
+ },
+ "sign-asleep": {
+  "size": [
+   24,
+   24
+  ],
+  "frames": 4,
+  "fps": 2,
+  "loop": true,
+  "path": "seen/sign-asleep.png",
+  "over": "asleep"
+ },
+ "react-commit": {
+  "size": [
+   24,
+   24
+  ],
+  "frames": 20,
+  "fps": 8,
+  "loop": false,
+  "path": "react/react-commit.png",
+  "duration_ms": 2500,
+  "note": "overlay left of Pip; skipped while amber; not shown with sign overlays"
+ },
+ "react-push": {
+  "size": [
+   24,
+   24
+  ],
+  "frames": 20,
+  "fps": 8,
+  "loop": false,
+  "path": "react/react-push.png",
+  "duration_ms": 2500
+ },
+ "react-tests": {
+  "size": [
+   24,
+   24
+  ],
+  "frames": 20,
+  "fps": 8,
+  "loop": false,
+  "path": "react/react-tests.png",
+  "duration_ms": 2500,
+  "hop_dy": [
+   0,
+   0,
+   -1,
+   -2,
+   -3,
+   -3,
+   -2,
+   -1,
+   0,
+   -1,
+   -2,
+   -3,
+   -2,
+   -1,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "hop_applies_to": "base+pack+accessory+sweat+pant (not the confetti layer); do not clip the slot"
  }
 }

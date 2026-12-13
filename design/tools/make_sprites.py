@@ -479,4 +479,103 @@ def tint_sheet(bg, path, sc=4):
 tint_sheet(H("#232225"), os.path.join(OUT, "..", "usage-tint-dark.png"))
 tint_sheet(H("#F3F3F3"), os.path.join(OUT, "..", "usage-tint-light.png"))
 flames[0].save(os.path.join(OUT, "flame-icon.png"))  # 8x9, for the hover-card "Using x%" row
+
+# ======================= Sprint 6: "seen" sign, one-shot reactions =======================
+S6 = os.path.join(OUT, "seen"); os.makedirs(S6, exist_ok=True)
+RX = os.path.join(OUT, "react"); os.makedirs(RX, exist_ok=True)
+GOOD, GOOD_D = H("#3FA66B"), H("#2B7A4B")      # calm green (never amber; amber is needs-you only)
+STICK = H("#8A5A3C")
+DONE_T, ASLEEP_T = [8, 5, 3, 5], [11, 12, 11, 12]
+def _sign(t, i, asleep):
+    """Check-sign on a stick, left of Pip: 5x5 cream board with a green check; sways 1 px every other frame; planted in the ground when asleep."""
+    c = Cv(24, 24); ft = max(0, t - 7); sway = i % 2
+    end = 21 if asleep else t + 4
+    for y in range(ft + 2, end + 1): c.set(2, y, STICK)
+    by = ft + sway
+    c.rect(3, by, 7, by + 4, CREAM)
+    for x, y in ((4, 2), (5, 3), (6, 2), (7, 1)): c.set(x, by + y, GOOD)
+    c.set(4, by + 3, GOOD_D) if False else None
+    c.set(7, by + 4, H("#DCCFC4")); c.set(6, by + 4, H("#DCCFC4"))   # one shaded corner: same top-left light as Pip
+    return render(c, Cv(24, 24), 24, 24)
+SEEN = {"sign-done": (6, [_sign(DONE_T[i], i, False) for i in range(4)]), "sign-asleep": (2, [_sign(ASLEEP_T[i], i, True) for i in range(4)])}
+
+# --- reactions: 20 frames @ 8 fps (2.5 s), play once, 24x24 overlay on the right/left of Pip; hop offsets are applied by the app to base+pack+accessory(+sweat/pant)
+FLAGC, FLAGC_D = H("#8E6FE6"), H("#6A4FC0")
+PENN = {"A": [(2, 0), (3, 0), (4, 0), (2, 1), (3, 1), (2, 2)], "B": [(2, 0), (3, 0), (2, 1), (3, 1), (4, 1), (2, 2), (3, 2)]}
+def _commit(i):
+    m, f = Cv(24, 24), Cv(24, 24)
+    if i >= 18: return render(m, f, 24, 24)
+    off = {0: -14, 1: -11, 2: -8, 3: -4}.get(i, 0)
+    wave = ["A", "A", "A", "A", "A", "A", "A", "B", "A", "B", "A", "B", "A", "A", "A", "A", "A", "A"][i]
+    if i == 17: wave = "A"
+    top = 11 + off
+    for y in range(top, 22 + off): m.set(1, y, STICK)
+    for x, y in PENN[wave]: m.set(x, top + y, FLAGC)
+    m.set(2, top + 1, FLAGC_D) if wave == "A" else None
+    if i == 4:
+        for x, y in ((0, 21), (3, 21), (4, 20)): f.set(x, y, H("#D8D0C8"))   # plant puff
+    if i == 5: f.set(0, 21, H("#D8D0C8")); f.set(4, 21, H("#D8D0C8"))
+    return render(m, f, 24, 24)
+def _rocket(i):
+    m, f = Cv(24, 24), Cv(24, 24)
+    RC, RF, WH = H("#E5484D"), H("#FF7A3D"), H("#F5EFE8")
+    if i < 4: top, shake = 15, (i % 2)
+    elif i < 15: top, shake = 15 - (i - 3) * 2, 0
+    else: top, shake = -9, 0
+    if i < 15:
+        x0 = 20 + (shake if i < 4 else 0)
+        m.set(x0 + 1, top, RC)
+        for y in (1, 2, 3): m.rect(x0, top + y, x0 + 2, top + y, WH)
+        m.set(x0 + 1, top + 2, DROP)
+        m.rect(x0, top + 4, x0 + 2, top + 4, RC); m.set(x0, top + 5, RC); m.set(x0 + 2, top + 5, RC)
+        fl = 1 + (i % 2) + (2 if i >= 4 else 0)
+        for k in range(fl): f.set(x0 + 1, top + 6 + k, RF if k else H("#FFF1B8"))
+    puff = [(19, 21), (23, 21), (21, 20)] if 2 <= i <= 6 else [(18, 20), (20, 19), (22, 19), (23, 21), (19, 21)] if 7 <= i <= 11 else [(18, 19), (22, 18), (23, 20)] if 12 <= i <= 15 else [(19, 19)] if 16 <= i <= 17 else []
+    for x, y in puff: f.set(x, y, H("#D8D0C8"))
+    return render(m, f, 24, 24)
+CONF = [H("#E8508C"), H("#4A74D9"), H("#2E9C94"), H("#8E6FE6"), CREAM, H("#F5D06A")]
+HOP = [0, 0, -1, -2, -3, -3, -2, -1, 0, -1, -2, -3, -2, -1, 0, 0, 0, 0, 0, 0]
+def _tests(i):
+    f = Cv(24, 24)
+    if i >= 1:
+        for k in range(16):
+            ang = (k / 16) * 6.2832; vx = (1.8 + (k % 3) * .6) * __import__("math").cos(ang); vy = (-1.8 - (k % 4) * .5) * abs(__import__("math").sin(ang)) - .4
+            tt = i - 1; x = 12 + vx * tt * .8; y = 7 + vy * tt * .8 + .09 * tt * tt * 2.4
+            if tt < 14 and 0 <= x < 24 and 0 <= y < 24: f.set(int(round(x)), int(round(y)), CONF[k % 6]); f.set(int(round(x)) + 1, int(round(y)), CONF[k % 6]) if k % 2 == 0 else None
+    return render(Cv(24, 24), f, 24, 24)
+REACT = {"react-commit": (8, [_commit(i) for i in range(20)]), "react-push": (8, [_rocket(i) for i in range(20)]), "react-tests": (8, [_tests(i) for i in range(20)])}
+for n, (fps, fr) in SEEN.items(): strip(fr).save(os.path.join(S6, n + ".png"))
+for n, (fps, fr) in REACT.items(): strip(fr).save(os.path.join(RX, n + ".png"))
+meta = json.load(open(os.path.join(OUT, "states.json")))
+for n, (fps, fr) in SEEN.items(): meta[n] = dict(size=[24, 24], frames=len(fr), fps=fps, loop=True, path=f"seen/{n}.png", over=n.split("-")[1])
+for n, (fps, fr) in REACT.items():
+    meta[n] = dict(size=[24, 24], frames=len(fr), fps=fps, loop=False, path=f"react/{n}.png", duration_ms=len(fr) * 1000 // fps)
+meta["react-tests"]["hop_dy"] = HOP
+meta["react-tests"]["hop_applies_to"] = "base+pack+accessory+sweat+pant (not the confetti layer); do not clip the slot"
+meta["react-commit"]["note"] = "overlay left of Pip; skipped while amber; not shown with sign overlays"
+json.dump(meta, open(os.path.join(OUT, "states.json"), "w"), indent=1)
+
+def sprint6_sheet(path):
+    sc, pad = 4, 5; frames_shown = list(range(0, 20, 2))
+    W = (len(frames_shown) + 1) * (24 + pad) + pad
+    rows = [("done", "sign-done", 4), ("asleep", "sign-asleep", 4), ("thinking", "react-commit", None), ("thinking", "react-push", None), ("thinking", "react-tests", None)]
+    Hh = len(rows) * (24 + pad + 6) + pad
+    out = Image.new("RGB", (W * sc, Hh * sc * 2))
+    for ti, bg in enumerate(("#232225", "#F3F3F3")):
+        im = Image.new("RGBA", (W, Hh), H(bg))
+        for r, (base, ov, n) in enumerate(rows):
+            y = pad + 6 + r * (24 + pad + 6)
+            shown = range(4) if n else frames_shown
+            bfr = base_S[base][1]; ofr = (SEEN.get(ov) or REACT[ov])[1]
+            for k, i in enumerate(shown):
+                x = pad + k * (24 + pad)
+                dy = HOP[i] if ov == "react-tests" else 0
+                b = bfr[i % len(bfr)] if n else bfr[0]
+                if base == "thinking": im.alpha_composite(OVL["cap"][0][base][1][0], (x, y + dy)) if False else None
+                im.alpha_composite(b, (x, y + dy))
+                im.alpha_composite(OVL["cap"][0][base][1][i % len(bfr) if n else 0], (x, y + dy))
+                im.alpha_composite(ofr[i], (x, y))
+        out.paste(im.resize((W * sc, Hh * sc), Image.NEAREST).convert("RGB"), (0, ti * Hh * sc))
+    out.save(path)
+sprint6_sheet(os.path.join(OUT, "..", "sprint6.png"))
 polish_sheet("after")  # design/polish-after.png (polish-before.png was made with --sheet before)
