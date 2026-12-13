@@ -209,7 +209,8 @@ fn hook(st: &mut State, h: Hook, now: u64) -> Vec<Effect> {
     let s = &mut st.sessions[idx];
     if s.adopted && s.window.is_none() && h.event != H::SessionStart { restore_window(&mut st.saved, s); }
     s.last_event_ms = now;
-    if let Some(c) = h.cwd.as_ref().filter(|c| !c.is_empty()) { s.cwd = c.clone(); s.project = project_of(c); }
+    // project is fixed at the first folder seen: `cwd` follows `cd`, and renaming flipped the accessory mid-session
+    if let Some(c) = h.cwd.as_ref().filter(|c| !c.is_empty()) { if s.cwd.is_empty() { s.project = project_of(c); } s.cwd = c.clone(); }
     if h.transcript_path.is_some() { s.transcript_path = h.transcript_path.clone(); }
     let mut fx = vec![Effect::Changed];
 
@@ -510,6 +511,12 @@ mod tests {
     fn sess<'a>(st: &'a State, id: &str) -> &'a Session { st.sessions.iter().find(|s| s.id == id).unwrap() }
     fn notifies(fx: &[Effect]) -> Vec<&Notify> {
         fx.iter().filter_map(|e| if let Effect::Notify(n) = e { Some(n) } else { None }).collect()
+    }
+    #[test]
+    fn project_name_stays_put_when_the_session_cds_into_a_subfolder() {
+        let mut st = started();
+        ev(&mut st, json!({"hook_event_name":"PreToolUse","session_id":"s1","tool_name":"Bash","cwd":"C:\\p\\api-server\\ui"}), 5);
+        assert_eq!((sess(&st, "s1").project.as_str(), sess(&st, "s1").cwd.as_str()), ("api-server", "C:\\p\\api-server\\ui"));
     }
     fn started() -> State {
         let mut st = State::default();
