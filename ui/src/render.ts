@@ -31,7 +31,7 @@ const mini = (k: MiniKind, dpr: number, acc: number | null, ctx: number, heat: n
 function meterHtml(u: UsageView, hideReset: boolean, now: number) {
   const m = meter(u, now);
   if (m.na) return `<div class="use na" title="${esc(m.tip)}">usage unavailable<small>${esc(m.line2)}</small></div>`;
-  return `<div class="use" title="${esc(m.tip)}"><span class="v ${m.level}">${m.pct}%</span><span class="k">5h</span><div class="bar ${m.level}"><b style="width:${m.pct}%"></b>${m.expected != null && m.expected > 0 ? `<i class="tick" style="left:${m.expected}%"></i>` : ''}</div>${hideReset ? '' : m.soon ? `<span class="r soon">limit in ${m.soon}</span>` : m.reset ? `<span class="r">resets ${m.reset}</span>` : ''}</div>`;
+  return `<div class="use" title="${esc(m.tip)}"><span class="v ${m.level}">${m.pct}%</span><span class="k">5h</span><div class="bar ${m.level}"><b style="width:${m.pct}%"></b></div>${hideReset ? '' : m.soon ? `<span class="r soon">runs out ~${m.soon}</span>` : m.reset ? `<span class="r">resets ${m.reset}</span>` : ''}</div>`;
 }
 
 /** Layers of a main sprite: tinted base, context backpack, accessory, sweat, pant, flame. */

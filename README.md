@@ -8,7 +8,7 @@ Each session gets its own **Pip**, a little pixel character with its own accesso
 
 ## What you get
 
-- **Usage meter.** Your 5-hour plan usage and the reset countdown, straight on the taskbar, with a tick marking where an even burn would be. The weekly figure is in the tooltip. If usage can't be read, it says "usage unavailable" and everything else keeps working.
+- **Usage meter.** Your 5-hour plan usage and the reset countdown, straight on the taskbar. If you're on track to run out before it resets, the countdown switches to "runs out ~38m". The weekly figure is in the tooltip. If usage can't be read, it says "usage unavailable" and everything else keeps working.
 - **Pips that overheat.** As your plan nears its limit every Pip turns redder, starts sweating, and pants at 97%.
 
   ![heat steps](design/readme/heat.png)
