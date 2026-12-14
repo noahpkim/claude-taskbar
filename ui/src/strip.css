@@ -40,9 +40,14 @@ html, body { background: transparent; overflow: hidden; user-select: none; curso
 @media (prefers-reduced-motion: reduce) { .bar b, .ring .fl, .use.d::before { transition: none; } }
 .ag { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 44px; padding: 0 4px; border-radius: var(--r-1); position: relative; }
 .ag:hover { background: var(--hover); }
-/* needs you: soft amber well behind the slot (plus the sprite's "!" and wave) */
-.ag.need { background: color-mix(in srgb, var(--warn) 16%, transparent); }
-[data-theme="light"] .ag.need { background: color-mix(in srgb, var(--warn) 12%, transparent); }
+.ag.need { --status: var(--warn); }
+.ag.error { --status: var(--crit); }
+.ag.done { --status: var(--ok); }
+.ag:is(.need, .error) { background: color-mix(in srgb, var(--status) 16%, transparent); }
+[data-theme="light"] .ag:is(.need, .error) { background: color-mix(in srgb, var(--status) 12%, transparent); }
+.state-badge { position: absolute; right: -4px; top: -4px; width: 12px; height: 12px; border-radius: 2px;
+  background: var(--status); fill: var(--bar); shape-rendering: crispEdges; pointer-events: none; }
+.state-badge + .dot { left: -3px; right: auto; }
 .row1 { display: flex; align-items: center; gap: 2px; height: 24px; }
 .minis:has(> :only-child) { grid-template-columns: 14px; }
 .minis { display: grid; grid-template-columns: repeat(2, 14px); grid-auto-rows: 12px; }

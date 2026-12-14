@@ -62,19 +62,25 @@ export function meterHtml(snap: Snapshot, style: string, hideReset: boolean, now
   return `<div class="${cls}" title="${esc(m.tip)}">${num}<div class="lanes">${lanes}</div>${chip}</div>`;
 }
 
-/** Layers of a main sprite: tinted base, then ONE decoration (flame > pack > accessory; none while amber), then state cues. Robots: battery, never flame, no sweat/pant (steam is in their tint). */
-const PANT_STATES = new Set(['asleep', 'done', 'error', 'needs-permission', 'running', 'searching', 'thinking', 'typing']);
+const badges = {
+  need: { label: 'Needs permission', path: 'M5 2h2v5H5zM5 8h2v2H5z' },
+  error: { label: 'Error', path: 'M2 3h2v1h1v1h2V4h1V3h2v2H9v1H8v1h1v1h1v2H8V9H7V8H5v1H4v1H2V8h1V7h1V6H3V5H2z' },
+  done: { label: 'Done', path: 'M2 6h2v1h1V6h1V5h1V4h1V3h2v2H9v1H8v1H7v1H6v1H4V8H3V7H2z' },
+};
+const badgeKind = (s: Slot) => s.chip ? 'need' : s.state === 'error' || s.state === 'done' ? s.state : '';
+
+/** Keep usage cues off badged sprites. Robots have steam in their tint instead of sweat and panting. */
 export function mainSprite(s: Slot, acc: number | null, o: { dpr: number; heat: number; react: string | null; usagePct: number }) {
-  const { dpr, heat } = o, st = s.state, robot = s.source === 'codex';
+  const { dpr } = o, st = s.state, robot = s.source === 'codex';
+  const usage = !badgeKind(s), heat = usage ? o.heat : 0;
   const base = pipSprite(st, 24, dpr, s.source, heat);
-  const amber = s.chip;
-  const flameOn = !amber && !robot && s.hot && o.usagePct >= 90;
+  const flameOn = usage && !robot && s.hot && o.usagePct >= 90;
   const packN = robot ? s.bat : s.ctx >= 2 ? s.ctx : 0; // Pip: stages 2-3 are the 70%+ ones
-  const pack = !amber && !flameOn && packN && st !== 'stale' ? sprite(st, 24, dpr, 'ov', `${robot ? 'codex/ctx' : 'ctx'}/pack${packN}-${st}`) : '';
-  const hat = !robot && !amber && !flameOn && !pack && acc != null ? accessory(acc, st, 24, dpr) : '';
+  const pack = usage && !flameOn && packN && st !== 'stale' ? sprite(st, 24, dpr, 'ov', `${robot ? 'codex/ctx' : 'ctx'}/pack${packN}-${st}`) : '';
+  const hat = !robot && !s.chip && !flameOn && !pack && acc != null ? accessory(acc, st, 24, dpr) : '';
   const sign = s.unseen ? sprite(`sign-${st}`, 24, dpr, 'ov', `seen/sign-${st}`) : '';
-  const sweat = !robot && (heat >= 2 || s.sweat) ? sprite('overlay-sweat', 24, dpr, 'ov') : '';
-  const pant = !robot && heat === 3 && PANT_STATES.has(st) ? sprite(st, 24, dpr, 'ov', `pant/pant-${st}`) : '';
+  const sweat = usage && !robot && (heat >= 2 || s.sweat) ? sprite('overlay-sweat', 24, dpr, 'ov') : '';
+  const pant = !robot && heat === 3 && st !== 'stale' ? sprite(st, 24, dpr, 'ov', `pant/pant-${st}`) : '';
   const flame = flameOn ? `<i class="fl" style="--px:${spritePx(8, dpr)}px;--h:${spritePx(9, dpr)}px;background-image:url(sprites/flame.png);--n:3;--fps:4"></i>` : '';
   const fx = o.react ? sprite(`react-${o.react}`, 24, dpr, 'ov once', `react/react-${o.react}`) : '';
   const body = base + pack + hat + sign + sweat + pant;
@@ -87,15 +93,18 @@ export const focusFailed = new Map<string, number>();
 
 export function slotHtml(s: Slot, o: { foldMinis: boolean; dpr: number; heat: number; codexHeat: number; now: number; hideTimer: boolean; react: string | null; accOn: boolean; usagePct: number }) {
   const acc = s.id && o.accOn ? s.acc : null; // the empty placeholder wears nothing; none when the setting is off
+  const kind = badgeKind(s);
+  const badge = kind ? `<svg class="state-badge" role="img" aria-label="${badges[kind].label}" viewBox="0 0 12 12"><path d="${badges[kind].path}"/></svg>` : '';
+  const heat = kind ? 0 : o.heat, codexHeat = kind ? 0 : o.codexHeat;
   const wrap = (sprite: string) => `<span class="mw">${sprite}</span>`;
   const dot = s.childDot ? '<i class="dot"></i>' : '';
   const wait = o.hideTimer ? '' : waitLabel(s.waitingSinceMs, o.now);
   const failed = s.id && o.now < (focusFailed.get(s.id) ?? 0) ? `<span class="wt fail">Terminal not found</span>` : '';
   const caption = s.caption ? `<span class="caption">${esc(s.caption)}</span>` : '';
   const minis = !s.miniCount ? '' : folds(s.miniCount, o.foldMinis)
-    ? `<span class="badge" title="${s.miniCount} subagents">${wrap(pipSprite('mini-working', 14, o.dpr, s.source, o.heat))}${s.miniCount}</span>`
-    : `<div class="minis">${s.minis.map(a => wrap(miniSprite(a, s.source, o.dpr, o.heat, o.codexHeat))).join('')}</div>`;
-  return `<div class="ag${s.chip ? ' need' : ''}" style="width:${s.width}px" data-id="${esc(s.id)}"${s.id ? '' : ' title="No sessions running"'}><div class="row1"><div class="pw">${mainSprite(s, acc, o)}${dot}</div>${minis}</div>${failed || (wait ? `<span class="wt">${wait}</span>` : caption)}</div>`;
+    ? `<span class="badge" title="${s.miniCount} subagents">${wrap(pipSprite('mini-working', 14, o.dpr, s.source, heat))}${s.miniCount}</span>`
+    : `<div class="minis">${s.minis.map(a => wrap(miniSprite(a, s.source, o.dpr, heat, codexHeat))).join('')}</div>`;
+  return `<div class="ag${kind ? ' ' + kind : ''}" style="width:${s.width}px" data-id="${esc(s.id)}"${s.id ? '' : ' title="No sessions running"'}><div class="row1"><div class="pw">${mainSprite(s, acc, o)}${badge}${dot}</div>${minis}</div>${failed || (wait ? `<span class="wt">${wait}</span>` : caption)}</div>`;
 }
 
 const cache = new Map<string, { el: HTMLElement; html: string }>();
