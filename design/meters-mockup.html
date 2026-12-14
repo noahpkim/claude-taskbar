@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Meter styles A, C, D</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+/* Layout recipe G for the sheet: strips (the instrument) on a quiet field. Meter specs: STYLE.md "Meter styles". */
+body{margin:0;padding:24px 32px;background:#6e6e72;font:12px var(--font);color:#eee;width:1000px}
+h2{font:600 12px var(--font);margin:24px 0 8px;color:#fff}
+.row{display:flex;gap:16px;margin-bottom:16px}
+.col{width:480px}
+.cap{font:11px var(--font);color:#ddd;margin:4px 0 0}
+.strip{height:48px;width:480px;background:var(--bar);color:var(--text);display:flex;align-items:center;padding-left:12px;box-sizing:border-box;font-family:var(--font)}
+.strip .gap{width:16px}
+.sp{width:24px;height:24px;background-repeat:no-repeat;image-rendering:pixelated;margin-right:8px;flex:none}
+/* meter A */
+.mA{display:flex;align-items:center;height:32px;font-feature-settings:"tnum";font-variant-numeric:tabular-nums}
+.mA .num{width:36px;font:600 16px/16px var(--font);font-variant-numeric:tabular-nums;white-space:nowrap}
+.mA .num small{font:600 11px var(--font);color:var(--text-2)}
+.mA .lanes{margin-left:8px;display:flex;flex-direction:column;gap:4px;margin-right:0}
+.lane{display:flex;align-items:center;gap:4px;height:4px}
+.mk{width:4px;height:4px;background:var(--mk-cx);flex:none}.mk.c{border-radius:2px;background:var(--mk-claude)}.mk.dim{opacity:.5}
+.bar{position:relative;width:32px;height:4px;border-radius:2px;background:var(--meter-track)}
+.bar i{position:absolute;left:0;top:0;height:4px;border-radius:2px;background:var(--meter-fill)}
+.bar i.w{background:var(--warn)}.bar i.x{background:var(--crit)}
+.bar b{position:absolute;top:-1px;width:1px;height:6px;background:var(--text-2)}.bar b.x{background:var(--crit)}
+.rs{margin-left:8px;font:11px var(--font);color:var(--text-2);white-space:nowrap}
+.un .num{color:var(--text-2)}
+/* meter C */
+.mC{display:flex;align-items:center;gap:8px}
+.ring{width:32px;height:32px;position:relative;flex:none}
+.ring svg{position:absolute;inset:0}
+.ring span{position:absolute;inset:0;display:grid;place-items:center;font:600 11px var(--font);font-variant-numeric:tabular-nums}
+/* meter D */
+.pill{height:36px;border-radius:18px;background:var(--pill-bg);box-shadow:inset 0 0 0 1px var(--pill-edge);padding:0 12px;display:flex;align-items:center}
+.pill:hover{background:var(--pill-bg-hover)}
+.chip{width:24px;height:24px;border-radius:6px;background:var(--need-well);box-shadow:inset 0 0 0 1px var(--need-edge);margin-right:8px;display:grid;place-items:center}
+.chip .sp{margin:0}
+</style></head><body>
+<h2>Meter styles A (lanes), C (rings), D (pill around A). Dark taskbar left, light right. Rows: calm / hot / Claude only + unavailable.</h2>
+<div id="root"></div>
+<script>
+const R=(n)=>{ // ring svg, 32 px, stroke 3 (r 14.5), round cap, 12 o'clock, clockwise
+  const col=n.p>=90?'var(--crit)':n.p>=70?'var(--warn)':'var(--meter-fill)',C=2*Math.PI*14.5;
+  const tick=n.w!=null&&n.w>=50?`<line x1="16" y1="0" x2="16" y2="5" stroke="${n.w>=90?'var(--crit)':'var(--text-2)'}" stroke-width="2" transform="rotate(${n.w*3.6} 16 16)"/>`:'';
+  return `<div class="ring"><svg width="32" height="32" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14.5" fill="none" stroke="var(--meter-track)" stroke-width="3"/>${n.p==null?'':`<circle cx="16" cy="16" r="14.5" fill="none" stroke="${col}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${C*n.p/100} ${C}" transform="rotate(-90 16 16)"/>`}${tick}</svg><span style="${n.p==null?'color:var(--text-2)':''}">${n.p==null?'--':n.p>=100?'99+':n.p}</span></div>`};
+const L=(n,sq,mk,dim)=>{const cls=n.p>=90?'x':n.p>=70?'w':'';
+  return `<div class="lane">${mk?`<div class="mk ${sq?'':'c'} ${dim?'dim':''}"></div>`:''}<div class="bar">${n.p==null?'':`<i class="${cls}" style="width:${Math.max(4,32*n.p/100)}px"></i>`}${n.w!=null&&n.w>=50?`<b class="${n.w>=90?'x':''}" style="left:${Math.round(32*n.w/100)}px"></b>`:''}</div></div>`};
+const A=(d)=>{const big=d.cl.p==null?'--':Math.max(d.cl.p,d.cx?d.cx.p:0);const rs=(typeof big=='number'&&big>=70)?`<div class="rs">${d.rs}</div>`:'';
+  return `<div class="mA ${d.cl.p==null?'un':''}"><div class="num">${big}${d.cl.p==null?'':'<small>%</small>'}</div><div class="lanes">${L(d.cl,0,!!d.cx,d.cx&&d.cx.p>d.cl.p)}${d.cx?L(d.cx,1,1,d.cx.p<=d.cl.p):''}</div>${rs}</div>`};
+const MK=(sq)=>`<div class="mk ${sq?'':'c'}"></div>`;
+const C=(d)=>`<div class="mC">${d.cx?MK(0):''}${R(d.cl)}${d.cx?MK(1)+R(d.cx):''}</div>`;
+const sp=(f,x=0)=>`<div class="sp" style="background-image:url(sprites/${f});background-position:${x}px 0"></div>`;
+const rob=(s,i=0)=>sp(`codex/${s}.png`,-24*i);
+const sc=[
+ {t:'calm',cl:{p:42,w:18},cx:{p:31,w:20},rs:'1h 12m',ag:rob('typing',1)+rob('thinking',1)},
+ {t:'hot',cl:{p:78,w:55},cx:{p:93,w:92},rs:'41m',ag:`<div class="chip">${rob('needs-permission',1)}</div>`+rob('tint2-typing'.replace('tint2-','tint2-'),1)},
+ {t:'claude only / unavailable',cl:{p:null},cx:null,rs:'',ag:rob('asleep',0)},
+];
+let h='';
+for(const [name,f] of [['A  two lanes',d=>A(d)],['C  rings',d=>C(d)],['D  pill around A',d=>`<div class="pill">${A(d)}</div>`]]){
+  h+=`<h2>${name}</h2>`;
+  for(const s of sc){
+    const d=s.t.startsWith('claude')?{cl:{p:42,w:18},cx:null,rs:'1h 12m',ag:s.ag}:s; const dd=s.t.startsWith('claude')&&s.cl.p==null?{...d,cl:{p:null}}:d;
+    const cell=th=>`<div class="col" data-theme="${th}"><div class="strip" data-theme="${th}">${f(dd)}<div class="gap"></div>${s.ag}</div></div>`;
+    h+=`<div class="row">${cell('dark')}${cell('light')}</div><div class="cap" style="margin-top:-12px;margin-bottom:12px">${s.t}</div>`;
+  }}
+document.getElementById('root').innerHTML=h;
+</script></body></html>

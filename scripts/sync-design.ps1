@@ -18,3 +18,5 @@ foreach ($d in 'seen', 'react', 'codex') {
   New-Item -ItemType Directory -Force (Join-Path $pub "sprites\$d") | Out-Null
   Copy-Item (Join-Path $root "design\sprites\$d\*.png") (Join-Path $pub "sprites\$d") -Force
 }
+New-Item -ItemType Directory -Force (Join-Path $pub 'sprites\codex\ctx') | Out-Null
+Copy-Item (Join-Path $root 'design\sprites\codex\ctx\*.png') (Join-Path $pub 'sprites\codex\ctx') -Force

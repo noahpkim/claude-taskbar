@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fixture from '../../src-tauri/tests/fixtures/snapshot.example.json';
 import type { Snapshot, Stats, UsageView } from './contract';
-import { codexTip, fmtDuration, meter, recentCodex } from './usage';
+import { codexStale, codexTip, fmtDuration, meter, meterModel, recentCodex } from './usage';
 import { cardHtml, subagentName, subagentNames } from './cardView';
 import { statsHtml } from './statsView';
 
@@ -125,5 +125,37 @@ describe('stats popover', () => {
   });
   it('omits the streak when zero', () => {
     expect(statsHtml({ ...stats, streakDays: 0 })).not.toContain('streak');
+  });
+});
+
+describe('stale marking', () => {
+  const ok = snap.usage;
+  it('stale usage reports its age from fetchedAtMs, which keeps ticking', () => {
+    const u: UsageView = { ...ok, status: 'stale', fetchedAtMs: now - 12 * 60_000 };
+    expect(meter(u, now)).toMatchObject({ stale: true, age: '12m' });
+    expect(meter(u, now + 3 * 60_000).age).toBe('15m');
+    expect(meter({ ...ok, status: 'ok' }, now).stale).toBe(false);
+  });
+  it('codex is stale after 10 minutes', () => {
+    expect(codexStale(codexUsage, now + 9 * 60_000)).toBe(false);
+    expect(codexStale(codexUsage, now + 11 * 60_000)).toBe(true);
+  });
+});
+
+describe('meter model', () => {
+  const at = (pct: number, resetMin = 72): Snapshot => ({ ...snap, codexUsage: null, usage: { ...snap.usage, status: 'ok', fiveHour: { pct, precise: pct, resetsAtMs: now + resetMin * 60_000 } } });
+  it('reset chip only from 70%, with no spaces', () => {
+    expect(meterModel(at(69), now).chip).toBe('');
+    expect(meterModel(at(70), now).chip).toBe('1h12m');
+  });
+  it('the big number is the worst visible 5h value; the Codex lane exists only when recent', () => {
+    const cx = { ...codexUsage, fiveHour: { pct: 88, precise: 88, resetsAtMs: null }, sevenDay: null };
+    const m = meterModel({ ...at(42), codexUsage: cx }, now);
+    expect(m.big).toBe(88);
+    expect(m.lanes.map(l => l.kind)).toEqual(['claude', 'codex']);
+    expect(meterModel(at(42), now).lanes).toHaveLength(1);
+  });
+  it('unavailable shows no number', () => {
+    expect(meterModel({ ...snap, codexUsage: null, usage: { ...snap.usage, status: 'unavailable', fiveHour: null, reason: 'network' } }, now).big).toBeNull();
   });
 });

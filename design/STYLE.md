@@ -168,3 +168,42 @@ Plain, specific, no emoji. **Sounds** is one tray toggle covering both chimes, d
 2. DPI: `s = max(1, round(devicePixelRatio))`; sprite CSS size = 24*s/dpr, `image-rendering: pixelated`, crop never resample. At 125% sprites are 24 device px (slightly small), 150% 48. Verify 100/125/150 in the first build task.
 3. Theme: Rust reads `SystemUsesLightTheme` and watches it, pushes a `theme` event; frontend sets `data-theme` (tokens.css). Fixed token colours, no tint sampling; an accent-coloured taskbar is untested.
 4. Animation pauses (play-state paused, window hidden) when the taskbar is hidden, a fullscreen app is up or the display is off; reduce-motion freezes on frame 0 and keeps the amber chip.
+
+# Sprint 8: overnight polish (supersedes the older meter, accessory, backpack and flame rules above where they differ)
+Why: the strip said too many things at once: 3 type sizes, 3 greys, clipped captions, a muddy amber tile, and up to four decorations on one 24 px sprite. Mockup `design/meters-mockup.html` (render `design/meters-mockup.png`); sprites `design/sprint8-robots.png`.
+
+## Meter styles
+Settings, "Meter style": `Lanes` (A, default), `Rings` (C), `Pill` (D). All px are logical (equal to physical at 100%; at 125/150/200% the strip is still 48 logical and everything is snapped to integer device px, never half px). Strip height 48, content centred on the strip's mid line. Grid 4 px.
+**Shared rules (all three)**
+- Colour is for state only. Fill: `--meter-fill` under 70%, `--warn` 70-89%, `--crit` 90%+, switching by step, never a gradient, never green. Track `--meter-track`. Identity markers (only when Codex is active; Claude alone shows none): a 4x4 Claude circle `--mk-claude` (terracotta) and a 4x4 Codex square `--mk-cx` (cyan), the same shapes and colours on lanes and rings. Shape differs as well as hue. Markers are identity, not state, so they are the one non-state colour on the strip. In style A the marker of the lane that drives the big number is full strength and the other is 50%.
+- Type: two sizes only, 16/600 (the one big number, style A only) and 11 (everything else; ring numbers 600, rest 400). Two inks only: `--text` for values, `--text-2` for labels/units/countdowns. `--text-3` is not used on the strip. Tabular figures. Segoe UI Variable Small, `--font`.
+- The big number is the worst of the visible 5-hour values (Claude 5h, Codex 5h). 7d is a 1 px tick on the lane/ring at the 7d value, drawn only when 7d >= 50% or on hover; the tick turns `--crit` at 7d >= 90%.
+- Reset countdown is hidden below 70%; at 70%+ it shows as `41m` / `2h 5m` / `2d 4h` (11, `--text-2`, no "resets", never `0h41m`), 8 px right of the lanes (style A / D only; rings put it in the hover card). Hover always shows it.
+- Codex lane/ring exists only if Codex was used in the last 5 h; otherwise the Claude lane is centred alone, never an empty second track.
+- Unavailable: number slot shows `--` in `--text-2`, tracks empty, no sentence on the strip. The reason ("Couldn't reach Anthropic. Last updated 12 min ago.") lives in the hover tooltip only.
+- Animation: fill changes ease over 200 ms; nothing else moves; reduce motion = instant.
+**A, two stacked lanes (default)** Block 32 high. Number box 36 wide, left, `42` at 16/600 with `%` at 11/600 `--text-2` on the same baseline. 8 px gap, then the lane group: lane 1 Claude 5h (top), lane 2 Codex 5h; each lane = 4x4 marker (circle = Claude, square = Codex, tokens above; omitted when Claude is alone), 4 px gap, bar 32x4, radius 2. Lanes 4 px apart, group is 12 high, vertically centred (tops at y 10 and 18 in the 32 block). Width 84 (92 + `1h 12m` chip of ~44 when 70%+; the strip budget absorbs it: reset is the first thing c3 drops).
+**C, rings** Ring 32 outer, stroke 3, radius 14.5, round caps, start 12 o'clock clockwise, track full circle. Inside: the % at 11/600 `--text`, two digits; 100% shows `99+`. Claude ring first, Codex ring after; with Codex a 4x4 marker sits 4 px left of each ring (and 8 px between the first ring and the second marker): total 32 (Claude only, no markers) or 88. No label inside. 7d tick: 2x5 px radial mark just outside the arc's start radius at the 7d angle. Render as SVG at the device scale (no CSS borders).
+**D, pill = a neutral container around A (not C).** D wraps A: a 32 px ring in a 36 px pill leaves 2 px and fights the round shape, so rings never get a pill. Pill: height 36 (6 px margin top and bottom), radius 18, padding 0 12, fill `--pill-bg`, 1 px inset edge `--pill-edge`, no shadow, no blur, no accent. Width 84 + 24 = 108. Hover fill `--pill-bg-hover` in 120 ms, pressed `--pill-bg-press`, no scale. The pill never turns amber (amber is the sprite's job). Creatures stay outside the pill, 16 px gap.
+**Hover (all styles)** Card per the hover-card rules: `Claude 5h  42%  resets 14:32`, `Claude 7d  18%  resets Sat 09:00`, `Codex 5h  31%  resets 15:10` (Codex line only if active); numbers 600, labels `--text-2`. Click opens the stats popover.
+
+## One-type-scale and caption fix
+- Strip text sizes: 11 and 16, nothing else. Greys: `--text`, `--text-2`. Old 15/600 + 3 greys + 3-line stack is removed.
+- **Never clip.** A caption is all-or-nothing: measure the whole string (canvas `measureText`, fixed font); if it does not fit its box, do not draw it (no ellipsis, no `..`). The agent name caption follows the existing c1 collapse; the zero-session caption and the "usage unavailable" sentence are deleted from the strip (hover only). Boxes for changing numbers are fixed width so nothing shifts.
+
+## Decoration rule (one per sprite)
+State cues are not decorations: the amber `!`/wave, sleep z, done sign, reactions, and the heat cue (Pip tint + sweat/pant; robot steam).
+Decorations: accessory (opt-in), context pack (Pip backpack / robot battery), burn flame. **At most one is drawn per sprite, by this priority: flame > pack > accessory.**
+- **Accessory: off by default** (Settings "Session accessories", per-project override kept). When off, a session is identified by the hover card only.
+- **Pack: only at context >= 70%** (`contextPct` known). Pip stages 1-3 as before; robot battery: stage 1 = 70-89% (2 of 4 segments, amber), 2 = 90-97% (1 segment, red), 3 = 98%+ (empty, red).
+- **Flame: only at usage >= 90% (max of 5h/7d), only on the `burnHot` Pip.** Never on robots (steam is their heat cue) and never on minis.
+- **Amber (needs-permission): no decoration at all**, so the signal is clean. Minis and drones never wear decorations.
+- Needs-permission chip (replaces the brown tile): `--need-well` 10% fill + 1 px `--need-edge`, radius 6 (`--r-1` + 2, the one chip exception), 24 px sprite centred in a 32 wide chip. Light theme keeps dark text on it.
+
+## Codex robots and drones (replace the blue Pips)
+Generated by `design/tools/make_robots.py` (run after `make_sprites.py`). Same file names, frame counts and sizes as the old `sprites/codex/*`: robot 24x24 (art 18 w x 20 h), drone = `mini-*` 14x14 (art 9x9). Palette hue-free of Pip, amber and red: outline `#1C222B`, slate lifted so the body holds on the dark bar: `#9AA8BA / #6E7C91 / #47515F`, screen `#0E1A22`, cyan `#4DD6E8` (dim `#2A8FA0`), rivet `#9AA6B5`. Silhouette: boxy head with screen face, 2 px antenna, tread base (Pip is a blob on two feet, so shape and hue both differ).
+- Faces: asleep dash eyes (dark, z), thinking 1-3 dots cycling, typing `>_`, searching eyes scanning + magnifier, running scrolling chevrons + speed lines, needs-permission amber `!` + amber antenna bulb + waving arm, done `^ ^` + hop, error `x x` + dark bulb, stale grey with screen off.
+- Heat: `tint1-3` = 1, 2, 3 steam puffs rising from the side vent; at step 2+ the vent glows `--crit`, at 3 the bulb too. Do NOT draw sweat/pant on robots.
+- Battery overlay `sprites/codex/ctx/pack<1-3>-<state>.png` (24x24, same frames, bob baked), layered above the base like the Pip pack. Stale has none.
+- Drones: round body, single cyan eye, rotor bar that flickers between 2 frames (working, thinking, done, needs-permission); asleep = rotor stopped and drooped, eye a dash. needs-permission eye is amber. Heat tints add 1-3 vapour pixels.
+- Sync: `scripts/sync-design.ps1` already copies `codex/*.png`; it does NOT copy `codex/ctx/` yet (one-line add for the UI owner).

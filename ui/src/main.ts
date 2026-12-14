@@ -16,13 +16,14 @@ const EMPTY: Snapshot = {
 let snap: Snapshot = EMPTY;
 let lastWidth = -1;
 let accOverrides: Record<string, string> = {}; // Settings.accessories
+let accOn = false, meterStyle = 'a'; // Settings.accessoriesEnabled / meterStyle
 let warnPct = 80; // usageWarnPct setting; drives the red/sweat steps
 function apply(s: Snapshot | null) {
   snap = s ?? EMPTY;
   const { direction, floating } = dockLayout(snap.dock);
   root.style.flexDirection = direction;
   root.classList.toggle('float', floating);
-  const w = Math.ceil(render(snap, root, Date.now(), warnPct, accOverrides));
+  const w = Math.ceil(render(snap, root, Date.now(), warnPct, accOverrides, accOn, meterStyle));
   if (w !== lastWidth) { lastWidth = w; void invoke('set_strip_width', { width: w }); }
 }
 
@@ -81,9 +82,10 @@ async function start() {
   if (import.meta.env.DEV && location.search.includes('mock')) await (await import('./mock')).installMock();
   await listen<Snapshot>('snapshot', e => apply(e.payload));
   await listen('card_hidden', () => { statsOpen = false; });
-  const setWarn = (s: Settings) => { warnPct = s.usageWarnPct; accOverrides = s.accessories ?? {}; apply(snap); };
+  const take = (s: Settings) => { warnPct = s.usageWarnPct; accOverrides = s.accessories ?? {}; accOn = s.accessoriesEnabled; meterStyle = s.meterStyle; };
+  const setWarn = (s: Settings) => { take(s); apply(snap); };
   await listen<Settings>('settings', e => setWarn(e.payload));
-  try { const s = await invoke<Settings>('get_settings'); warnPct = s.usageWarnPct; accOverrides = s.accessories ?? {}; } catch { /* older backend: keep the default */ }
+  try { take(await invoke<Settings>('get_settings')); } catch { /* older backend: keep the default */ }
   apply(await invoke<Snapshot | null>('get_snapshot'));
   setInterval(() => apply(snap), 60_000); // reset countdown; keyed patching only touches the meter
 }

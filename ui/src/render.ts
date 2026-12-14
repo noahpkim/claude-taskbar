@@ -1,8 +1,8 @@
 // Snapshot -> DOM. Keyed patching so unchanged slots keep their CSS animation phase.
-import type { Snapshot, UsageView } from './contract';
+import type { MeterStyle, Snapshot } from './contract';
 import { ACCESSORIES, buildLayout, folds, publishAccessories, type MiniKind, type Slot } from './layout';
 import { heatStep } from './heat';
-import { codexTip, meter, recentCodex } from './usage';
+import { meterModel, recentCodex, type Lane } from './usage';
 import { activeReaction, waitLabel } from './reactions';
 
 const FRAMES: Record<string, [number, number]> = { // [frames, fps] from design/sprites/states.json
@@ -30,37 +30,56 @@ export function pipSprite(name: string, base: number, dpr: number, source: Slot[
   return sprite(name, base, dpr, '', folder + tint + name);
 }
 
-const mini = (k: MiniKind, dpr: number, acc: number | null, s: Slot, heat: number) =>
-  `<span class="mw">${pipSprite(`mini-${k}`, 14, dpr, s.source, heat)}`
-  + (s.ctx ? sprite(`mini-${k}`, 14, dpr, 'ov', `ctx/pack${s.ctx}-mini-${k}`) : '')
-  + (acc == null ? '' : accessory(acc, `mini-${k}`, 14, dpr)) + '</span>';
+// minis and drones never wear decorations (accessory, pack, flame)
+const mini = (k: MiniKind, dpr: number, s: Slot, heat: number) =>
+  `<span class="mw">${pipSprite(`mini-${k}`, 14, dpr, s.source, heat)}</span>`;
 
-function meterHtml(u: UsageView, hideReset: boolean, now: number) {
-  const m = meter(u, now);
-  if (m.na) return `<div class="use na" title="${esc(m.tip)}">${hideReset ? 'N/A' : `usage unavailable<small>${esc(m.line2)}</small>`}</div>`;
-  return `<div class="use" title="${esc(m.tip)}"><span class="v ${m.level}">${m.pct}%</span><span class="k">5h</span><div class="bar ${m.level}"><b style="width:${m.pct}%"></b></div>${hideReset ? '' : m.soon ? `<span class="r soon">runs out ~${m.soon}</span>` : m.reset ? `<span class="r">resets ${m.reset}</span>` : ''}</div>`;
+/** The one place that draws the Claude/Codex identity marker (circle = Claude, square = Codex). */
+const marker = (kind: Lane['kind']) => `<i class="mk ${kind}"></i>`;
+const RING_R = 14.5, RING_C = 2 * Math.PI * RING_R;
+
+const laneHtml = (l: Lane) => `<div class="ln${l.stale ? ' stale' : ''}">${marker(l.kind)}<span class="bar ${l.level}"><b style="width:${l.pct ?? 0}%"></b>${tick(l.seven, 32)}</span></div>`;
+const tick = (seven: number | null, w: number) => seven == null ? '' : `<u class="t${seven >= 90 ? ' crit' : seven >= 50 ? ' on' : ''}" style="left:${Math.round((seven / 100) * (w - 1))}px"></u>`;
+const ringHtml = (l: Lane) => {
+  const p = l.pct ?? 0, ang = ((l.seven ?? 0) / 100) * 360;
+  return `<svg class="ring${l.stale ? ' stale' : ''}" width="32" height="32" viewBox="0 0 32 32"><circle class="tr" cx="16" cy="16" r="${RING_R}"/><circle class="fl ${l.level}" cx="16" cy="16" r="${RING_R}" stroke-dasharray="${(p / 100) * RING_C} ${RING_C}" transform="rotate(-90 16 16)"/>`
+    + (l.seven == null ? '' : `<rect class="t${l.seven >= 90 ? ' crit' : l.seven >= 50 ? ' on' : ''}" x="15" y="0" width="2" height="5" transform="rotate(${ang} 16 16)"/>`)
+    + `<text x="16" y="16" text-anchor="middle" dominant-baseline="central">${l.pct == null ? '--' : l.pct >= 100 ? '99+' : l.pct}</text></svg>`;
+};
+
+function meterHtml(snap: Snapshot, style: string, hideReset: boolean, now: number) {
+  const m = meterModel(snap, now);
+  const cls = `use ${style}${m.stale ? ' stale' : ''}${m.big == null ? ' na' : ''}`;
+  if (style === 'c') return `<div class="${cls}" title="${esc(m.tip)}">${m.lanes.map(ringHtml).join('')}</div>`;
+  const num = `<span class="num"><b>${m.big ?? '--'}</b>${m.big == null ? '' : '<i>%</i>'}</span>`;
+  const chip = hideReset || !m.chip ? '' : `<span class="rs">${m.chip}</span>`;
+  const body = `${num}<div class="lanes">${m.lanes.map(laneHtml).join('')}</div>`;
+  return `<div class="${cls}" title="${esc(m.tip)}">${style === 'd' ? `<span class="pill">${body}</span>` : body}${chip}</div>`;
 }
 
-/** Layers of a main sprite: tinted base, context backpack, accessory, sweat, pant, flame. */
+/** Layers of a main sprite: tinted base, then ONE decoration (flame > pack > accessory; none while amber), then state cues. Robots: battery, never flame, no sweat/pant (steam is in their tint). */
 const PANT_STATES = new Set(['asleep', 'done', 'error', 'needs-permission', 'running', 'searching', 'thinking', 'typing']);
-function mainSprite(s: Slot, acc: number | null, o: { dpr: number; heat: number; react: string | null }) {
-  const { dpr, heat } = o, st = s.state;
+export function mainSprite(s: Slot, acc: number | null, o: { dpr: number; heat: number; react: string | null; usagePct: number }) {
+  const { dpr, heat } = o, st = s.state, robot = s.source === 'codex';
   const base = pipSprite(st, 24, dpr, s.source, heat);
-  const pack = s.ctx ? sprite(st, 24, dpr, 'ov', `ctx/pack${s.ctx}-${st}`) : '';
-  const hat = acc == null ? '' : accessory(acc, st, 24, dpr);
+  const amber = s.chip;
+  const flameOn = !amber && !robot && s.hot && o.usagePct >= 90;
+  const packN = robot ? s.bat : s.ctx >= 2 ? s.ctx : 0; // Pip: stages 2-3 are the 70%+ ones
+  const pack = !amber && !flameOn && packN && st !== 'stale' ? sprite(st, 24, dpr, 'ov', `${robot ? 'codex/ctx' : 'ctx'}/pack${packN}-${st}`) : '';
+  const hat = !amber && !flameOn && !pack && acc != null ? accessory(acc, st, 24, dpr) : '';
   const sign = s.unseen ? sprite(`sign-${st}`, 24, dpr, 'ov', `seen/sign-${st}`) : '';
-  const sweat = heat >= 2 || s.sweat ? sprite('overlay-sweat', 24, dpr, 'ov') : '';
-  const pant = heat === 3 && PANT_STATES.has(st) ? sprite(st, 24, dpr, 'ov', `pant/pant-${st}`) : '';
-  const flame = s.hot ? `<i class="fl" style="--px:${spritePx(8, dpr)}px;--h:${spritePx(9, dpr)}px;background-image:url(sprites/flame.png);--n:3;--fps:4"></i>` : '';
+  const sweat = !robot && (heat >= 2 || s.sweat) ? sprite('overlay-sweat', 24, dpr, 'ov') : '';
+  const pant = !robot && heat === 3 && PANT_STATES.has(st) ? sprite(st, 24, dpr, 'ov', `pant/pant-${st}`) : '';
+  const flame = flameOn ? `<i class="fl" style="--px:${spritePx(8, dpr)}px;--h:${spritePx(9, dpr)}px;background-image:url(sprites/flame.png);--n:3;--fps:4"></i>` : '';
   const fx = o.react ? sprite(`react-${o.react}`, 24, dpr, 'ov once', `react/react-${o.react}`) : '';
   const body = base + pack + hat + sign + sweat + pant;
   // the tests hop moves every layer but the confetti
   return (o.react === 'tests' ? `<span class="hop" style="--px:${spritePx(24, dpr)}px;--k:${spritePx(24, dpr) / 24}">${body}</span>` : body) + fx + flame;
 }
 
-function slotHtml(s: Slot, o: { foldMinis: boolean; dpr: number; heat: number; now: number; hideTimer: boolean; react: string | null }) {
-  const acc = s.id ? s.acc : null; // the empty placeholder wears nothing
-  const m = (k: MiniKind) => mini(k, o.dpr, acc, s, o.heat);
+function slotHtml(s: Slot, o: { foldMinis: boolean; dpr: number; heat: number; now: number; hideTimer: boolean; react: string | null; accOn: boolean; usagePct: number }) {
+  const acc = s.id && o.accOn ? s.acc : null; // the empty placeholder wears nothing; none when the setting is off
+  const m = (k: MiniKind) => mini(k, o.dpr, s, o.heat);
   const dot = s.childDot ? '<i class="dot"></i>' : '';
   const wait = o.hideTimer ? '' : waitLabel(s.waitingSinceMs, o.now);
   const minis = !s.miniCount ? '' : folds(s.miniCount, o.foldMinis) ? `<span class="badge" title="${s.miniCount} subagents">${m('working')}${s.miniCount}</span>` : `<div class="minis">${s.minis.map(m).join('')}</div>`;
@@ -86,26 +105,23 @@ let prevOrder: string[] = [];
 let prevAcc: Map<string, number> | undefined;
 /** Draws the strip and returns its content width in logical px. */
 const seenReact = new Map<string, number>();
-export function render(snap: Snapshot, root: HTMLElement, now = Date.now(), warnPct = 80, accOverrides: Record<string, string> = {}) {
+export function render(snap: Snapshot, root: HTMLElement, now = Date.now(), warnPct = 80, accOverrides: Record<string, string> = {}, accOn = false, style = 'a') {
   const dpr = window.devicePixelRatio || 1;
-  const lay = buildLayout(snap, prevOrder, prevAcc, accOverrides, now);
+  const lay = buildLayout(snap, prevOrder, prevAcc, accOverrides, now, style as MeterStyle);
   prevAcc = lay.accs;
-  publishAccessories(lay.accs);
+  publishAccessories(lay.accs, accOn);
   prevOrder = lay.slots.map(s => s.id);
   document.documentElement.dataset.theme = snap.theme;
+  document.documentElement.dataset.meter = style;
   root.style.width = `${lay.width}px`;
-  root.classList.toggle('compact', lay.hideReset);
   root.classList.toggle('paused', !snap.visible);
   const meterEl = root.querySelector<HTMLElement>('#meter')!, agents = root.querySelector<HTMLElement>('#agents')!;
   const codex = recentCodex(snap, now);
-  const meters = [{ key: 'm', html: meterHtml(snap.usage, lay.hideReset, now) }];
-  if (lay.showCodex && codex) {
-    const pct = codex.fiveHour?.pct;
-    meters.push({ key: 'codex', html: `<div class="use codex" title="${esc(codexTip(codex, now))}"><small>Codex</small><span class="v">${pct == null ? 'N/A' : pct + '%'}</span><div class="bar"><b style="width:${pct ?? 0}%"></b></div></div>` });
-  }
+  const meters = [{ key: 'm', html: meterHtml(snap, style, lay.hideReset, now) }];
   patch(meterEl, meters);
   const heat = heatStep(snap.usage, warnPct), codexHeat = codex ? heatStep(codex, warnPct) : 0;
-  const o = { foldMinis: lay.foldMinis, dpr, now, hideTimer: lay.hideTimer };
+  const usagePct = Math.max(snap.usage.fiveHour?.pct ?? 0, snap.usage.sevenDay?.pct ?? 0);
+  const o = { accOn, usagePct, foldMinis: lay.foldMinis, dpr, now, hideTimer: lay.hideTimer };
   // a reaction is recorded even when not drawn, so it can't pop up later when the amber clears
   const react = (s: Slot) => { const k = activeReaction(seenReact, s.id, s.reaction, now); return k && !s.chip && !s.unseen ? k : null; };
   patch(agents, [

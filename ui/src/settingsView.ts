@@ -1,13 +1,15 @@
 // Pure pieces of the Settings page: form HTML from state, and applying one control change.
-import type { HooksStatus, Settings } from './contract';
+import type { HooksStatus, MeterStyle, Settings } from './contract';
 import { ACCESSORIES } from './layout';
 
+const STYLES: [MeterStyle, string][] = [['a', 'A'], ['c', 'C'], ['d', 'D']];
 export const WARN_MIN = 50, WARN_MAX = 95;
 type BoolKey = { [K in keyof Settings]-?: Settings[K] extends boolean ? K : never }[keyof Settings];
 
 /** The new Settings after control `id` changed to `value`; the threshold is clamped like the backend does. */
-export function applyChange(s: Settings, id: keyof Settings, value: boolean | number): Settings {
+export function applyChange(s: Settings, id: keyof Settings, value: boolean | number | string): Settings {
   if (id === 'usageWarnPct') return { ...s, usageWarnPct: Math.min(WARN_MAX, Math.max(WARN_MIN, Math.round(Number(value)))) };
+  if (id === 'meterStyle') return STYLES.some(x => x[0] === value) ? { ...s, meterStyle: value as MeterStyle } : s;
   return { ...s, [id]: Boolean(value) };
 }
 
@@ -24,6 +26,10 @@ export function settingsHtml(s: Settings): string {
     <div class="r tall"><label class="grow" for="usageWarnPct">Warn at</label>
       <input type="range" id="usageWarnPct" min="${WARN_MIN}" max="${WARN_MAX}" step="1" value="${s.usageWarnPct}" style="--fill:${pct}%">
       <output id="warnVal" for="usageWarnPct">${s.usageWarnPct}%</output></div>
+  </div></section>
+  <section><h2>Appearance</h2><div class="card">
+    <div class="r"><label class="grow" for="accessoriesEnabled">Accessories</label>${sw('accessoriesEnabled', 'Accessories', s)}</div>
+    <div class="r" role="radiogroup" aria-label="Meter style"><span class="grow">Meter style</span>${STYLES.map(([v, l]) => `<label class="ab"><input type="radio" name="meterStyle" value="${v}" id="meterStyle-${v}"${s.meterStyle === v ? ' checked' : ''}>${l}</label>`).join('')}</div>
   </div></section>
   <section><h2>Startup</h2><div class="card"><div class="r"><label class="grow" for="startWithWindows">Start with Windows</label>${sw('startWithWindows', 'Start with Windows', s)}</div></div></section>`;
 }
@@ -51,6 +57,7 @@ export function applyAccessory(s: Settings, project: string, name: string | null
 
 /** Rows: projects of the live sessions plus any already overridden; empty when there is nothing to pick for. */
 export function accessoriesHtml(s: Settings, liveProjects: string[]): string {
+  if (!s.accessoriesEnabled) return '';
   const chosen = s.accessories ?? {};
   const projects = [...new Set([...liveProjects, ...Object.keys(chosen)])];
   if (!projects.length) return '';

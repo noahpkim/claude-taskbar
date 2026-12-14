@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import fixture from '../../src-tauri/tests/fixtures/snapshot.example.json';
 import type { AgentState, SessionView, Snapshot } from './contract';
-import { ACCESSORIES, assignAccessories, buildLayout, folds, order } from './layout';
-import { pipSprite } from './render';
+import { ACCESSORIES, assignAccessories, buildLayout, folds, meterWidth, order, RESET_CHIP } from './layout';
+import { mainSprite, pipSprite } from './render';
 
 const snap = fixture as unknown as Snapshot; // typecheck also proves the shape against contract.ts
 const sess = (id: string, state: AgentState, last = 0, sub: SessionView['subagents'] = []): SessionView =>
@@ -56,7 +56,7 @@ describe('accessories', () => {
     const one = { id: 'x', type: 't', state: 'running' as AgentState, tool: null, startedAtMs: 0, label: null };
     const l = buildLayout(withSessions([sess('a', 'typing', 0, [one, { ...one, id: 'y' }]), sess('b', 'thinking')]));
     expect(l.slots.map(s => s.width)).toEqual([8 + 24 + 2 + 28, 8 + 24]);
-    expect(l.width).toBe(12 + 95 + 16 + 62 + 10 + 32);
+    expect(l.width).toBe(12 + 84 + 16 + 62 + 10 + 32);
   });
 });
 
@@ -90,8 +90,8 @@ describe('layout', () => {
     const ss = ['a', 'b', 'c', 'd', 'e'].map(i => sess(i, 'typing', 0, sub));
     const L = (b: number) => buildLayout(withSessions(ss, b));
     expect(L(1000)).toMatchObject({ foldMinis: false, hideReset: false });
-    expect(L(420)).toMatchObject({ foldMinis: true, hideReset: true });
-    expect(L(420).slots).toHaveLength(5);
+    expect(L(450)).toMatchObject({ foldMinis: true });
+    expect(L(450).slots).toHaveLength(5);
     const tiny = L(250);
     expect(tiny.slots.length).toBeLessThan(5);
     expect(tiny.more).not.toBeNull();
@@ -104,35 +104,31 @@ describe('layout', () => {
 describe('shrink ladder', () => {
   const three = ['a', 'b', 'c'].map(id => sess(id, 'typing'));
   const at = (budgetPx: number) => buildLayout(withSessions(three, budgetPx));
-  it('drops the Codex meter before dropping a Pip', () => {
-    const codexUsage = { ...snap.usage, observedAtMs: Date.now(), ageMs: 0, stale: false };
-    const layout = (budgetPx: number) => {
-      const s = { ...withSessions(three, budgetPx), codexUsage };
-      return buildLayout(s);
-    };
-    expect(layout(276)).toMatchObject({ showCodex: true, hideReset: true, width: 276 });
-    expect(layout(275)).toMatchObject({ showCodex: false, width: 196 });
-    expect(layout(196).slots).toHaveLength(3);
-    expect(layout(195).slots).toHaveLength(2);
-    expect(layout(111)).toMatchObject({ showCodex: false, meterOnly: true });
+  it('a Codex lane or ring adds no strip width in A and C-without-codex; C with Codex is 72', () => {
+    expect(meterWidth('a', true, false)).toBe(meterWidth('a', false, false));
+    expect([meterWidth('c', false, false), meterWidth('c', true, false), meterWidth('d', false, false)]).toEqual([32, 72, 108]);
+    expect(meterWidth('a', false, true)).toBe(84 + RESET_CHIP);
+  });
+  it('the reset chip only costs width from 70% and is the first thing dropped', () => {
+    const hot = { ...withSessions(three, 1000), usage: { ...snap.usage, fiveHour: { ...snap.usage.fiveHour!, pct: 80, resetsAtMs: Date.now() + 3600_000 } } };
+    expect(buildLayout(hot).width - buildLayout({ ...hot, budgetPx: 1000, usage: snap.usage }).width).toBe(RESET_CHIP);
+    expect(buildLayout({ ...hot, budgetPx: 228 + RESET_CHIP - 1 }).hideReset).toBe(true);
   });
   it('never exceeds the budget, from full down to meter only', () => {
     for (let b = 0; b <= 440; b++) expect(at(b).width).toBeLessThanOrEqual(b);
   });
   it.each([
     // budget, visible Pips, hidden count on chip, compact meter
-    [239, 3, null, false],
-    [238, 3, null, true],
-    [196, 3, null, true],
-    [195, 2, 1, true],
-    [192, 2, 1, true],
-    [191, 1, 2, true],
-    [150, 1, 2, true],
-    [149, 1, null, true],
-    [112, 1, null, true],
-    [111, 0, null, false],
-    [107, 0, null, false],
-    [106, 0, null, true],
+    [228, 3, null, false],
+    [227, 2, 1, true],
+    [224, 2, 1, true],
+    [223, 1, 2, true],
+    [182, 1, 2, true],
+    [181, 1, null, true],
+    [144, 1, null, true],
+    [143, 0, null, false],
+    [96, 0, null, false],
+    [95, 0, null, true],
   ] as const)('fits the correct step at %i px', (budget, visible, count, compact) => {
     const l = at(budget);
     expect(l.slots).toHaveLength(visible);
@@ -141,7 +137,26 @@ describe('shrink ladder', () => {
     expect(l.hideReset).toBe(compact);
   });
   it('counts the mini on the last Pip before switching to meter only', () => {
-    expect(buildLayout(withSessions([snap.sessions[0]], 128)).slots).toHaveLength(1);
-    expect(buildLayout(withSessions([snap.sessions[0]], 127)).meterOnly).toBe(true);
+    expect(buildLayout(withSessions([snap.sessions[0]], 160)).slots).toHaveLength(1);
+    expect(buildLayout(withSessions([snap.sessions[0]], 159)).meterOnly).toBe(true);
+  });
+});
+
+describe('decoration rule: one per sprite, flame > pack > accessory, none while amber', () => {
+  const o = { dpr: 1, heat: 0, react: null, usagePct: 0 };
+  const slot = (p: Partial<ReturnType<typeof buildLayout>['slots'][0]>) => ({ ...buildLayout(withSessions([sess('a', 'typing')])).slots[0], ...p });
+  const decos = (html: string) => ['flame.png', '/ctx/', 'acc/'].filter(d => html.includes(d)).length;
+  it('flame wins, then pack, then accessory', () => {
+    expect(mainSprite(slot({ hot: true, ctx: 3 }), 1, { ...o, usagePct: 95 })).toContain('flame.png');
+    expect(decos(mainSprite(slot({ hot: true, ctx: 3 }), 1, { ...o, usagePct: 95 }))).toBe(1);
+    expect(decos(mainSprite(slot({ ctx: 2 }), 1, o))).toBe(1);
+    expect(mainSprite(slot({ ctx: 2 }), 1, o)).toContain('ctx/pack2');
+    expect(mainSprite(slot({ ctx: 1 }), 1, o)).toContain('acc/'); // under 70% no pack, accessory shows
+  });
+  it('amber wears nothing; robots get a battery, no flame, no sweat', () => {
+    expect(decos(mainSprite(slot({ chip: true, ctx: 3, hot: true }), 1, { ...o, usagePct: 95 }))).toBe(0);
+    const r = mainSprite(slot({ source: 'codex', bat: 2, hot: true }), null, { ...o, heat: 3, usagePct: 99 });
+    expect(r).toContain('codex/ctx/pack2');
+    expect(r).not.toMatch(/flame|sweat|pant/);
   });
 });

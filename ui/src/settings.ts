@@ -48,7 +48,7 @@ form.addEventListener('input', e => {
 form.addEventListener('change', e => {
   const t = e.target as HTMLInputElement;
   if (!current || !t.id) return;
-  void save(applyChange(current, t.id as keyof Settings, t.type === 'checkbox' ? t.checked : +t.value));
+  void save(applyChange(current, (t.type === 'radio' ? t.name : t.id) as keyof Settings, t.type === 'checkbox' ? t.checked : t.type === 'radio' ? t.value : +t.value));
 });
 
 posEl.addEventListener('change', e => {

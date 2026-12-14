@@ -6,26 +6,37 @@ html, body { background: transparent; overflow: hidden; user-select: none; curso
 #meter, #agents { display: flex; align-items: center; }
 #agents { flex: none; gap: 10px; }
 #agents:empty { display: none; }
-#meter { gap: 8px; flex: 1; min-width: 0; overflow: hidden; }
-#strip.compact .use { column-gap: 2px; }
-#strip.compact .v { font-size: 13px; }
-.use { display: grid; grid-template-columns: auto 1fr; column-gap: 6px; row-gap: 3px; align-items: baseline; white-space: nowrap;
-  padding: 3px 0; width: 100%; border-radius: var(--r-1); }
-.use:not(.codex) { min-width: 0; }
-.use.codex { flex: 0 0 72px; color: var(--cx); column-gap: 3px; }
-.use.codex .v { font-size: 13px; text-align: right; }
-.codex .bar b { background: var(--cx); }
-.use:hover { background: var(--hover); }
-.use .k { color: var(--text-2); }
-.use .v { font: 600 15px/1 var(--font); font-variant-numeric: tabular-nums; }
-.use .r { grid-column: 1 / 3; color: var(--text-2); font-size: 11px; font-variant-numeric: tabular-nums; }
-.use .r.soon { color: var(--warn); font-weight: 600; }
-.bar { grid-column: 1 / 3; height: 3px; border-radius: 2px; background: var(--track); position: relative; }
-.bar b { display: block; height: 100%; border-radius: 2px; background: var(--text); }
+#meter { gap: 8px; flex: none; }
+#meter .use.d { margin-right: 0; }
+/* meter styles A (lanes), C (rings), D (pill = A in a container); STYLE.md "Meter styles". Two sizes: 16/600 and 11. */
+.use { display: flex; align-items: center; gap: 8px; white-space: nowrap; height: 32px; border-radius: var(--r-1); font-size: 11px; font-variant-numeric: tabular-nums; flex: none; }
+.use:not(.d):hover { background: var(--hover); }
+.num { display: flex; align-items: baseline; justify-content: flex-start; width: 36px; }
+.num b { font: 600 16px/1 var(--font); color: var(--text); }
+.num i { font: 600 11px/1 var(--font); font-style: normal; color: var(--text-2); }
+.lanes { display: flex; flex-direction: column; gap: 4px; }
+.ln { display: flex; align-items: center; gap: 4px; }
+.mk { width: 4px; height: 4px; background: var(--text-2); }
+.mk.claude { border-radius: 50%; }
+.bar { width: 32px; height: 4px; border-radius: 2px; background: var(--meter-track); position: relative; overflow: visible; }
+.bar b { display: block; height: 100%; border-radius: 2px; background: var(--meter-fill); transition: width 200ms; }
 .bar.warn b { background: var(--warn); } .bar.crit b { background: var(--crit); }
-.v.warn { color: var(--warn); } .v.crit { color: var(--crit); }
-.use.na { display: block; color: var(--text-3); line-height: 1.35; font-size: 11px; }
-.use.na small { display: block; font-size: 11px; }
+.t { position: absolute; top: 0; width: 1px; height: 4px; background: var(--text); opacity: 0; text-decoration: none; }
+.t.on, .use:hover .t { opacity: 1; } .t.crit { background: var(--crit); opacity: 1; }
+.rs { color: var(--text-2); }
+.use.na .num b { color: var(--text-2); }
+.use.stale, .ln.stale, .ring.stale { opacity: .6; }
+.use.stale .ln.stale { opacity: 1; }
+.pill { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: 18px; background: var(--pill-bg); box-shadow: inset 0 0 0 1px var(--pill-edge); transition: background 120ms; }
+.use.d { gap: 8px; height: 36px; }
+.use.d:hover .pill { background: var(--pill-bg-hover); } .use.d:active .pill { background: var(--pill-bg-press); }
+.ring { flex: none; }
+.ring circle { fill: none; stroke-width: 3; stroke-linecap: round; }
+.ring .tr { stroke: var(--meter-track); } .ring .fl { stroke: var(--meter-fill); transition: stroke-dasharray 200ms; }
+.ring .fl.warn { stroke: var(--warn); } .ring .fl.crit { stroke: var(--crit); }
+.ring text { font: 600 11px var(--font); fill: var(--text); }
+.ring .t { fill: var(--text); opacity: 0; } .ring .t.on, .use:hover .ring .t { opacity: 1; } .ring .t.crit { fill: var(--crit); opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .bar b, .ring .fl, .pill { transition: none; } }
 .ag { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 44px; padding: 0 4px; border-radius: var(--r-1); position: relative; }
 .ag:hover { background: var(--hover); }
 /* needs you: soft amber well behind the slot (plus the sprite's "!" and wave) */

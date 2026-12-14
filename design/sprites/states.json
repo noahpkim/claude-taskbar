@@ -199,33 +199,13 @@
   "hop_applies_to": "base+pack+accessory+sweat+pant (not the confetti layer); do not clip the slot"
  },
  "codex": {
-  "path": "codex/<state>.png, codex/mini-<state>.png, codex/tint<1-3>-<state>.png, codex/tint<1-3>-mini-<state>.png",
-  "note": "same sizes, frame counts, fps and anchors as the Claude strips; accessory, pack, sign, sweat, pant, flame and reaction overlays are shared and layer unchanged",
+  "path": "codex/<state>.png, codex/mini-<state>.png (drones), codex/tint<1-3>-<state>.png, codex/tint<1-3>-mini-<state>.png, codex/ctx/pack<1-3>-<state>.png",
+  "note": "robots and drones: same sizes, frame counts, fps and anchors as the Pip strips. tint1-3 = overheating (1-3 steam puffs from the side vent); do NOT draw sweat or pant on top. ctx/pack = battery overlay (stage 1 = 70-89% context, 2 = 90-97, 3 = 98+). Accessories are not drawn on robots.",
   "body": [
-   "#6A8BA9",
-   "#506C88",
-   "#9DB8D0",
-   "#3B536B"
-  ],
-  "tint": {
-   "1": [
-    "#8B7BA8",
-    "#6E5F8C",
-    "#AD9CC8",
-    "#55476E"
-   ],
-   "2": [
-    "#B0638F",
-    "#8D4A72",
-    "#CD88AE",
-    "#6F3558"
-   ],
-   "3": [
-    "#C24D6E",
-    "#9A3A56",
-    "#DE7A97",
-    "#772B42"
-   ]
-  }
+   "#4B5563",
+   "#2F3640",
+   "#6B7686",
+   "#181C22"
+  ]
  }
 }

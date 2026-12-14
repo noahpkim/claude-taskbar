@@ -78,13 +78,14 @@ describe('accessory override', () => {
     expect(assignAccessories(ss, undefined, { a: 'tophat', ghost: 'crown' })).toEqual(assignAccessories(ss));
   });
   it('picker lists live and overridden projects; Auto clears the override', () => {
-    const s = applyAccessory(defaults, 'old', 'crown');
+    const s = applyAccessory({ ...defaults, accessoriesEnabled: true }, 'old', 'crown');
     const h = accessoriesHtml(s, ['api']);
     expect(h).toContain('data-project="api"');
     expect(h).toContain('data-project="old"');
     expect(h.match(/data-acc="crown"[^>]*>/g)![1]).toContain('aria-pressed="true"'); // old wears the crown
     expect(applyAccessory(s, 'old', null).accessories).toEqual({});
-    expect(accessoriesHtml(defaults, [])).toBe('');
+    expect(accessoriesHtml({ ...defaults, accessoriesEnabled: true }, [])).toBe('');
+    expect(accessoriesHtml({ ...s, accessoriesEnabled: false }, ['api'])).toBe(''); // gate: hidden when off
   });
 });
 
@@ -135,5 +136,17 @@ describe('widget position', () => {
     expect(h).toContain('id="monitor"');
     expect(h).toMatch(/name="placement"[^>]*value="right" checked/);
     expect(h).toMatch(/value="b" selected/);
+  });
+});
+
+describe('accessories gate and meter style', () => {
+  it('toggle round-trips through applyChange', () => {
+    expect(applyChange(defaults, 'accessoriesEnabled', true).accessoriesEnabled).toBe(true);
+    expect(settingsHtml(defaults)).toMatch(/id="accessoriesEnabled"(?![^>]*checked)/);
+  });
+  it('meter style round-trips; unknown values are ignored', () => {
+    for (const v of ['a', 'c', 'd'] as const) expect(applyChange(defaults, 'meterStyle', v).meterStyle).toBe(v);
+    expect(applyChange(defaults, 'meterStyle', 'z').meterStyle).toBe('a');
+    expect(settingsHtml({ ...defaults, meterStyle: 'c' })).toMatch(/value="c" id="meterStyle-c" checked/);
   });
 });

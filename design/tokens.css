@@ -3,7 +3,7 @@
 :root, [data-theme="dark"] {
   --bar: #232225;            /* measured taskbar fill (range #212022-#242326 across the row) */
   --text: #F2F2F2;           --text-2: #A8A8AE;   --text-3: #8E8E96;   /* 14.1 / 6.7 / 4.9 : 1 */
-  --cx: #8FB0CC;             /* Codex meter fill (slate-blue, never amber/red) */
+  --cx: #8FB0CC;             /* DEPRECATED Sprint 8: colour is for state only; Codex is told apart by a square marker, not a hue */
   --track: #45444A;          /* meter track */
   --warn: #FFB224;           /* amber, "needs you" and usage 70-90% */
   --crit: #FF7A6B;           /* usage >90% */
@@ -12,7 +12,13 @@
   --chip-edge: transparent;
   --card: #2C2B2E;           --card-edge: #3F3E43; --card-shadow: 0 8px 24px rgba(0,0,0,.45);
   --hover: rgba(255,255,255,.08);
-  --need-well: rgba(255,178,36,.16);  /* soft amber slot well behind a needs-permission session */
+  --need-well: rgba(255,178,36,.10);  /* needs-permission slot chip: 10% amber fill + 1px --warn edge, radius 6 (Sprint 8: was a muddy 16% tile) */
+  --need-edge: #FFB224;
+  /* meter (Sprint 8; see STYLE.md "Meter styles") */
+  --mk-claude: #D8724A;  --mk-cx: #4DD6E8;   /* meter identity markers, only drawn when Codex is active */
+  --meter-fill: #A8A8AE;     /* calm fill (<70%): neutral, never green */
+  --meter-track: rgba(242,242,242,.16);
+  --pill-bg: rgba(255,255,255,.06);  --pill-bg-hover: rgba(255,255,255,.10);  --pill-bg-press: rgba(255,255,255,.04);  --pill-edge: rgba(255,255,255,.09);
   /* settings window (Windows 11 Settings look; accent = the system accent colour, Windows default blue shown) */
   --accent: #4CC2FF;         --accent-fg: #000000;     --accent-text: #60CDFF;
   --win: #202020;            --win-title: #1C1C1C;     --row: rgba(255,255,255,.045);   --row-edge: rgba(255,255,255,.08);
@@ -31,7 +37,12 @@
   --chip-edge: #8F5700;      /* 1px edge so the chip holds 3:1 against the light bar */
   --card: #FAFAFA;           --card-edge: #E0E0E3; --card-shadow: 0 8px 24px rgba(0,0,0,.18);
   --hover: rgba(0,0,0,.06);
-  --need-well: rgba(143,87,0,.12);
+  --need-well: rgba(143,87,0,.10);
+  --need-edge: #8F5700;
+  --mk-claude: #C4572F;  --mk-cx: #1E7E90;
+  --meter-fill: #5C5C62;
+  --meter-track: rgba(27,27,27,.12);
+  --pill-bg: rgba(0,0,0,.04);  --pill-bg-hover: rgba(0,0,0,.07);  --pill-bg-press: rgba(0,0,0,.03);  --pill-edge: rgba(0,0,0,.08);
   --accent: #0067C0;         --accent-fg: #FFFFFF;     --accent-text: #0067C0;
   --win: #F3F3F3;            --win-title: #EEEEEE;     --row: #FBFBFB;                  --row-edge: #E5E5E5;
   --field: #FFFFFF;          --field-edge: #D0D0D0;    --sw-off-edge: #5C5C5C;          --sw-on-knob: #FFFFFF;
@@ -40,6 +51,6 @@
 :root {
   --font: "Segoe UI Variable Small", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
   --font-text: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
-  --r-1: 4px; --r-2: 8px;   /* the only two radii (matches Win11) */
+  --r-1: 4px; --r-2: 8px;   /* the two radii (matches Win11); plus the meter pill's h/2 and the 2 px meter lane cap */
   --sp: 4px;                /* spacing unit; everything is a multiple */
 }

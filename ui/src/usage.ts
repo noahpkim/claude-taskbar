@@ -2,7 +2,9 @@
 import type { CodexUsage, Snapshot, UsageView, UsageWindow } from './contract';
 
 export interface Meter {
-  na: boolean; pct: number; level: '' | 'warn' | 'crit';
+  na: boolean; stale: boolean; // stale: the numbers are old; dim them and say how old
+  age: string;              // stale: "12m", re-derived from fetchedAtMs so it ticks between snapshots
+  pct: number; level: '' | 'warn' | 'crit';
   reset: string;            // "1h 12m", ticks with `now`
   soon: string;             // forecast when the limit is under an hour away ("38m"), else ''
   line2: string;            // unavailable: second line
@@ -35,6 +37,9 @@ export function recentCodex(snap: Snapshot | null, now: number) {
   return u && u.observedAtMs <= now && now - u.observedAtMs < 5 * 3600_000 ? u : null;
 }
 
+/** Codex limits only refresh while Codex runs: older than 10 min is stale. */
+export const codexStale = (u: CodexUsage, now: number) => now - u.observedAtMs > 600_000;
+
 export function codexTip(u: CodexUsage, now: number) {
   return [
     limit('5-hour limit', u.fiveHour, clock) || '5-hour limit: N/A',
@@ -48,7 +53,7 @@ export function meter(u: UsageView, now: number): Meter {
   if (u.status === 'unavailable' || !w) {
     const ago = u.fetchedAtMs ? `Last updated ${mins(now - u.fetchedAtMs)} min ago.` : '';
     return {
-      na: true, pct: 0, level: '', reset: '', soon: '',
+      na: true, stale: false, age: '', pct: 0, level: '', reset: '', soon: '',
       line2: u.nextPollAtMs ? `retrying in ${mins(u.nextPollAtMs - now)} min` : u.fetchedAtMs ? `last updated ${mins(now - u.fetchedAtMs)} min ago` : '',
       tip: [WHY[u.reason ?? 'network'], ago].filter(Boolean).join(' '),
     };
@@ -59,10 +64,34 @@ export function meter(u: UsageView, now: number): Meter {
   const runsOut = full && (!w.resetsAtMs || full < w.resetsAtMs) ? full : null;
   const pace = runsOut ? `\nAt your current rate you'll run out around ${clock12(runsOut)}${w.resetsAtMs ? `, before the reset at ${clock12(w.resetsAtMs)}` : ''}.` : '';
   return {
-    na: false, pct: w.pct, level: level(w.pct),
+    na: false, stale: u.status === 'stale', age: u.status === 'stale' && u.fetchedAtMs ? fmtDuration(now - u.fetchedAtMs) : '', pct: w.pct, level: level(w.pct),
     reset: w.resetsAtMs ? fmtDuration(w.resetsAtMs - now) : '',
     soon: runsOut && runsOut - now <= 3600_000 ? fmtDuration(runsOut - now) : '',
     line2: '',
     tip: [limit('5-hour limit', w, clock), limit('Weekly limit', u.sevenDay, day)].filter(Boolean).join('\n') + pace + stale,
+  };
+}
+
+export interface Lane { kind: 'claude' | 'codex'; pct: number | null; seven: number | null; level: '' | 'warn' | 'crit'; stale: boolean }
+export interface MeterModel {
+  lanes: Lane[];        // Claude first; Codex only when it ran in the last 5 h
+  big: number | null;   // worst visible 5h value; null = unavailable (shown as "--")
+  chip: string;         // reset countdown ("1h12m"), only from 70% on; '' otherwise
+  stale: boolean; tip: string;
+}
+/** "1h 12m" -> "1h12m" (strip chip). */
+export const chipTime = (ms: number) => fmtDuration(ms).replace(/ /g, '');
+
+export function meterModel(snap: Snapshot, now: number): MeterModel {
+  const u = snap.usage, m = meter(u, now), cx = recentCodex(snap, now);
+  const claude = m.na ? null : u.fiveHour;
+  const lanes: Lane[] = [{ kind: 'claude', pct: claude?.pct ?? null, seven: m.na ? null : u.sevenDay?.pct ?? null, level: claude ? level(claude.pct) : '', stale: m.stale }];
+  if (cx) lanes.push({ kind: 'codex', pct: cx.fiveHour?.pct ?? null, seven: cx.sevenDay?.pct ?? null, level: cx.fiveHour ? level(cx.fiveHour.pct) : '', stale: codexStale(cx, now) });
+  const shown = lanes.map(l => l.pct).filter((p): p is number => p != null);
+  const row = (name: string, w: UsageWindow | null, when: (ms: number) => string) => w ? `${name}  ${w.pct}%${w.resetsAtMs ? `  resets ${when(w.resetsAtMs)}` : ''}` : '';
+  const tip = m.na ? m.tip : [row('Claude 5h', u.fiveHour, clock), row('Claude 7d', u.sevenDay, day), cx ? row('Codex 5h', cx.fiveHour, clock) : '', m.stale ? `Last updated ${m.age} ago` : ''].filter(Boolean).join('\n');
+  return {
+    lanes, big: shown.length ? Math.max(...shown) : null,
+    chip: claude && claude.pct >= 70 && claude.resetsAtMs ? chipTime(claude.resetsAtMs - now) : '', stale: m.stale, tip,
   };
 }

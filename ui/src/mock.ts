@@ -1,4 +1,4 @@
-// Browser-only dev mode: ?mock[&states=needs-permission,typing,...][&theme=light][&budget=360][&usage=unavailable|stale][&subs=N][&long=1][&usage=93][&hooks=installed|outdated|not-installed|failed][&ctx=45,75,95][&hot=0][&dock=left|right|float|top][&monitors=2][&card=0][&unseen=1][&wait=4][&react=commit|push|tests][&accs=api-server:crown]
+// Browser-only dev mode: ?mock[&states=needs-permission,typing,...][&theme=light][&budget=360][&usage=unavailable|stale][&subs=N][&long=1][&usage=93][&hooks=installed|outdated|not-installed|failed][&ctx=45,75,95][&hot=0][&dock=left|right|float|top][&monitors=2][&card=0][&unseen=1][&wait=4][&react=commit|push|tests][&accs=api-server:crown][&style=a|c|d]
 import { mockIPC } from '@tauri-apps/api/mocks';
 import fixture from '../../src-tauri/tests/fixtures/snapshot.example.json';
 import type { AgentState, Settings, Snapshot, Stats } from './contract';
@@ -46,7 +46,7 @@ export async function installMock() {
   if (dock === 'top') snap.dock = { edge: 'top', side: 'left' };
   if (dock === 'left' || dock === 'right' || dock === 'float') snap.dock = { edge: 'bottom', side: dock };
   const card = q.get('card');
-  let settings: Settings = { soundsPermission: true, soundsDone: true, toastPermission: true, toastDone: false, toastUsage: true, usageWarnPct: 80, startWithWindows: true, placement: 'auto', monitor: null, accessoriesEnabled: false, meterStyle: 'a', accessories: Object.fromEntries((q.get('accs') ?? '').split(',').filter(Boolean).map(x => x.split(':'))) };
+  let settings: Settings = { soundsPermission: true, soundsDone: true, toastPermission: true, toastDone: false, toastUsage: true, usageWarnPct: 80, startWithWindows: true, placement: 'auto', monitor: null, accessoriesEnabled: q.get('accs') != null, meterStyle: (q.get('style') ?? 'a') as Settings['meterStyle'], accessories: Object.fromEntries((q.get('accs') ?? '').split(',').filter(Boolean).map(x => x.split(':'))) };
   mockIPC((cmd, args) => {
     if (cmd === 'get_snapshot') return snap;
     if (cmd === 'get_stats') return STATS;
