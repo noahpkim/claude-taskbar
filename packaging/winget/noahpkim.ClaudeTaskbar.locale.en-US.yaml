@@ -1,0 +1,9 @@
+PackageIdentifier: noahpkim.ClaudeTaskbar
+PackageVersion: 0.1.0
+PackageLocale: en-US
+Publisher: noahpkim
+PackageName: claude-taskbar
+License: "<LICENSE>"
+ShortDescription: Windows 11 taskbar widget for Claude Code and Codex sessions, permission alerts and usage.
+ManifestType: defaultLocale
+ManifestVersion: 1.10.0
