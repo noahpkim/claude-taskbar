@@ -69,7 +69,7 @@ async function start() {
     if (!li?.dataset.id) return;
     const r = await invoke<FocusResult>('focus_session', { sessionId: li.dataset.id });
     if (r.ok) void invoke('hide_card');
-    else li.querySelector('.st')!.textContent = "Couldn't find this terminal";
+    else li.querySelector('.st')!.textContent = "Terminal not found";
   });
   addEventListener('keydown', e => { if (e.key === 'Escape') void invoke('hide_card'); });
   snap = await invoke<Snapshot | null>('get_snapshot');

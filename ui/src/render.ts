@@ -90,7 +90,7 @@ export function slotHtml(s: Slot, o: { foldMinis: boolean; dpr: number; heat: nu
   const wrap = (sprite: string) => `<span class="mw">${sprite}</span>`;
   const dot = s.childDot ? '<i class="dot"></i>' : '';
   const wait = o.hideTimer ? '' : waitLabel(s.waitingSinceMs, o.now);
-  const failed = s.id && o.now < (focusFailed.get(s.id) ?? 0) ? `<span class="wt fail">Couldn't find this terminal</span>` : '';
+  const failed = s.id && o.now < (focusFailed.get(s.id) ?? 0) ? `<span class="wt fail">Terminal not found</span>` : '';
   const caption = s.caption ? `<span class="caption">${esc(s.caption)}</span>` : '';
   const minis = !s.miniCount ? '' : folds(s.miniCount, o.foldMinis)
     ? `<span class="badge" title="${s.miniCount} subagents">${wrap(pipSprite('mini-working', 14, o.dpr, s.source, o.heat))}${s.miniCount}</span>`
