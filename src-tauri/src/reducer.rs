@@ -247,9 +247,12 @@ fn hook(st: &mut State, h: Hook, now: u64) -> Vec<Effect> {
     if s.adopted && s.window.is_none() && h.event != H::SessionStart { restore_window(&mut st.saved, s); }
     s.source = h.source;
     s.last_event_ms = now;
-    // project is fixed at the first folder seen: `cwd` follows `cd`, and renaming flipped the accessory mid-session
-    if let Some(c) = h.cwd.as_ref().filter(|c| !c.is_empty()) { if s.cwd.is_empty() { s.project = project_of(c); } s.cwd = c.clone(); }
-    if h.transcript_path.is_some() { s.transcript_path = h.transcript_path.clone(); }
+    // Codex children share the root session_id but can have their own cwd and transcript.
+    if h.source != Source::Codex || h.agent_id.is_none() {
+        // project is fixed at the first folder seen: `cwd` follows `cd`, and renaming flipped the accessory mid-session
+        if let Some(c) = h.cwd.as_ref().filter(|c| !c.is_empty()) { if s.cwd.is_empty() { s.project = project_of(c); } s.cwd = c.clone(); }
+        if h.transcript_path.is_some() { s.transcript_path = h.transcript_path.clone(); }
+    }
     let mut fx = vec![Effect::Changed];
 
     // a successful shell command: PostToolUse only (failures arrive as PostToolUseFailure), and not when the payload flags an error
@@ -852,6 +855,37 @@ mod tests {
         let s = sess(&st, "s1");
         assert_eq!(s.own, Thinking);
         assert!(!s.open_bash());
+    }
+    #[test] fn codex_subagent_tracks_tools_under_its_parent_until_stop() {
+        let mut st = State::default();
+        ev(&mut st, json!({"source":"codex","session_id":"root","hook_event_name":"UserPromptSubmit",
+            "cwd":"C:/root","transcript_path":"root.jsonl"}), 0);
+        let child = |st: &mut State, event, now| {
+            let mut h = json!({"source":"codex","session_id":"root","hook_event_name":event,
+                "agent_id":"child","agent_type":"explorer","cwd":"C:/child","transcript_path":"child.jsonl"});
+            if event == "SubagentStop" {
+                h["agent_transcript_path"] = json!("child.jsonl");
+                h["transcript_path"] = json!("root.jsonl");
+            } else if matches!(event, "PreToolUse" | "PostToolUse") {
+                h["tool_name"] = json!("Bash");
+                h["tool_use_id"] = json!("call");
+            }
+            ev(st, h, now);
+            assert_eq!(st.sessions.len(), 1);
+            let s = sess(st, "root");
+            assert_eq!((s.cwd.as_str(), s.transcript_path.as_deref()), ("C:/root", Some("root.jsonl")));
+            assert_eq!((s.source, s.own), (Source::Codex, Thinking));
+            session_view(s).subagents
+        };
+        let start = child(&mut st, "SubagentStart", 1);
+        assert_eq!((start[0].id.as_str(), start[0].kind.as_str(), start[0].state), ("child", "explorer", Thinking));
+        let active = child(&mut st, "PreToolUse", 2);
+        assert_eq!(active.len(), 1);
+        assert_eq!(active[0].state, Running);
+        assert_eq!(child(&mut st, "PostToolUse", 3)[0].state, Thinking);
+        assert!(child(&mut st, "SubagentStop", 4).is_empty());
+        assert_eq!(child(&mut st, "PreToolUse", 5)[0].state, Running);
+        assert!(child(&mut st, "SubagentStop", 6).is_empty());
     }
     #[test] fn parallel_tools_restore_the_latest_open_tool_per_agent() {
         let mut st = started();

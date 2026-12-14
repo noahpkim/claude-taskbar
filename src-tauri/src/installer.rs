@@ -41,8 +41,8 @@ const HTTP_EVENTS: [(&str, bool); 13] = [
     ("SubagentStop", false), ("Stop", false), ("StopFailure", false), ("Interrupt", false), ("SessionEnd", false),
 ];
 
-const CODEX_EVENTS: [&str; 8] = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest",
-    "PostToolUse", "Stop", "Interrupt", "SessionEnd"];
+const CODEX_EVENTS: [&str; 10] = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest",
+    "PostToolUse", "SubagentStart", "SubagentStop", "Stop", "Interrupt", "SessionEnd"];
 
 fn desired(event: &str, plan: &InstallPlan, source: Source) -> (Option<&'static str>, Value) {
     if source == Source::Codex || event == "SessionStart" {
@@ -431,6 +431,25 @@ mod tests {
         }
     }
     use super::*;
+
+    #[test] fn codex_repairs_missing_subagent_hooks() {
+        let dir = std::env::temp_dir().join(format!("ct-codex-hooks-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("hooks.json");
+        let plan = InstallPlan { port: 1, token: "t".into(), exe: "claude-taskbar.exe".into() };
+        let (_, bytes) = install_for(&path, &plan, Source::Codex).unwrap();
+        let mut installed: Value = serde_json::from_slice(&bytes).unwrap();
+        let hooks = installed["hooks"].as_object_mut().unwrap();
+        for event in ["SubagentStart", "SubagentStop"] {
+            assert_eq!(hooks.remove(event).unwrap(), hooks["SessionStart"]);
+        }
+        fs::write(&path, installed.to_string()).unwrap();
+        let missing = vec!["SubagentStart".to_owned(), "SubagentStop".to_owned()];
+        assert_eq!(status_for(&path, &plan, Source::Codex).unwrap(), InstallStatus::Partial(missing.clone()));
+        assert_eq!(install_for(&path, &plan, Source::Codex).unwrap().0.events, missing);
+        assert_eq!(status_for(&path, &plan, Source::Codex).unwrap(), InstallStatus::Installed);
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn external_edit_before_replace_conflicts_without_writing() {
