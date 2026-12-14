@@ -27,10 +27,10 @@ impl fmt::Display for InstallError {
 }
 
 /// (event, writes a "*" matcher)
-const HTTP_EVENTS: [(&str, bool); 12] = [
+const HTTP_EVENTS: [(&str, bool); 13] = [
     ("UserPromptSubmit", false), ("PreToolUse", true), ("PostToolUse", true), ("PostToolUseFailure", true),
     ("PermissionRequest", true), ("PermissionDenied", true), ("Notification", true), ("SubagentStart", false),
-    ("SubagentStop", false), ("Stop", false), ("StopFailure", false), ("SessionEnd", false),
+    ("SubagentStop", false), ("Stop", false), ("StopFailure", false), ("Interrupt", false), ("SessionEnd", false),
 ];
 
 fn desired(event: &str, plan: &InstallPlan) -> (Option<&'static str>, Value) {

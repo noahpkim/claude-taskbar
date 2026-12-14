@@ -253,9 +253,12 @@ fn hook(st: &mut State, h: Hook, now: u64) -> Vec<Effect> {
             }
         },
         H::SubagentStop => if let Some(id) = &h.agent_id { s.subagents.retain(|a| &a.id != id); },
-        H::Stop => {
+        H::Stop | H::Interrupt => {
             s.pending = None; s.open_tools.clear(); s.tool = None;
-            if h.background_busy { s.own = Thinking; } else {
+            if h.event == H::Interrupt {
+                s.own = Asleep; s.turn_started_ms = None; s.done_at_ms = None; s.error_at_ms = None;
+                s.unseen_done = false; s.reaction = None;
+            } else if h.background_busy { s.own = Thinking; } else {
                 s.own = Done; s.done_at_ms = Some(now);
                 // finishing while its window is already in front is not news
                 s.unseen_done = !s.window.is_some_and(|w| w.hwnd == fg);
@@ -490,7 +493,7 @@ pub fn snapshot(state: &State, _now_ms: u64, env: &SnapshotEnv) -> Snapshot {
     apply_burn(&mut sessions, &state.sessions);
     Snapshot { v: 1, seq: 0, sessions,
         usage: state.usage.clone(), sweat: state.sweat, sounds: state.prefs.sounds_permission || state.prefs.sounds_done, theme: env.theme,
-        visible: env.visible, budget_px: env.budget_px, dpr: env.dpr }
+        visible: env.visible, budget_px: env.budget_px, dpr: env.dpr, dock: env.dock }
 }
 
 #[cfg(test)]
@@ -556,7 +559,7 @@ mod tests {
     }
     #[test] fn row_closing_events_never_create_a_session() {
         let mut st = State::default();
-        for name in ["Stop", "StopFailure", "SubagentStop", "SessionEnd"] {
+        for name in ["Stop", "StopFailure", "Interrupt", "SubagentStop", "SessionEnd"] {
             assert!(ev(&mut st, json!({"hook_event_name":name,"session_id":"zz"}), 1).is_empty(), "{name}");
         }
         ev(&mut st, json!({"hook_event_name":"Notification","session_id":"zz","notification_type":"idle_prompt"}), 2);
@@ -751,6 +754,19 @@ mod tests {
         let n = notifies(&fx);
         assert_eq!((n[0].kind, n[0].turn_ms, n[0].title.as_str(), n[0].body.as_str()),
             (NotifyKind::Done, 372_000, "api-server finished", "Took 6m 12s"));
+    }
+    #[test] fn interrupt_returns_to_idle_without_completion() {
+        let mut st = started();
+        plain(&mut st, "UserPromptSubmit", 1_000);
+        pre(&mut st, "Read", "r", json!({}), 2_000);
+        assert!(sess(&st, "s1").own.is_working());
+        let fx = plain(&mut st, "Interrupt", 20_000);
+        let s = sess(&st, "s1");
+        assert_eq!(s.own, Asleep);
+        assert!(s.pending.is_none() && s.open_tools.is_empty() && s.tool.is_none());
+        assert!(!s.unseen_done && s.reaction.is_none() && notifies(&fx).is_empty());
+        tick_at(&mut st, 20_000 + STALE_MS + 1, &[]);
+        assert_eq!(sess(&st, "s1").own, Asleep);
     }
     #[test] fn row_stop_with_background_work_is_not_done() {
         let mut st = started();

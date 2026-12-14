@@ -1,13 +1,75 @@
-//! The strip window over the left of the primary taskbar and the lazily created card window above it.
-//! One hidden top-level window on a dedicated thread receives TaskbarCreated / display / DPI / settings
-//! messages and a 1 s timer; the timer re-asserts TOPMOST and polls theme + visibility.
-use crate::model::{SnapshotEnv, Theme};
+//! The UIA worker measures the selected display. A hidden window receives shell changes
+//! and periodically reasserts TOPMOST without waiting on Explorer.
+use crate::model::{Dock, Edge, Side, SnapshotEnv, Theme};
+use crate::config::Placement;
 use crate::win32::*;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Listener, Manager};
+
+#[repr(C)]
+#[derive(Default)]
+struct MonitorInfo { size: u32, screen: Rect, work: Rect, flags: u32, device: [u16; 32] }
+
+#[link(name = "user32")]
+extern "system" {
+    fn EnumDisplayMonitors(dc: H, clip: *const Rect, cb: unsafe extern "system" fn(H, H, *mut Rect, isize) -> i32, data: isize) -> i32;
+    fn GetMonitorInfoW(m: H, info: *mut MonitorInfo) -> i32;
+    fn MonitorFromWindow(hwnd: H, flags: u32) -> H;
+    fn FindWindowExW(parent: H, after: H, class: *const u16, title: *const u16) -> H;
+}
+#[link(name = "shcore")]
+extern "system" { fn GetDpiForMonitor(m: H, kind: u32, x: *mut u32, y: *mut u32) -> i32; }
+
+#[derive(Serialize)]
+pub struct Display {
+    id: String, label: String, primary: bool,
+    #[serde(skip)] handle: H,
+    #[serde(skip)] screen: Rect,
+    #[serde(skip)] work: Rect,
+}
+
+#[tauri::command]
+pub fn list_monitors() -> Vec<Display> {
+    unsafe extern "system" fn collect(m: H, _: H, _: *mut Rect, data: isize) -> i32 {
+        let mut info = MonitorInfo { size: std::mem::size_of::<MonitorInfo>() as u32, ..Default::default() };
+        if GetMonitorInfoW(m, &mut info) != 0 {
+            let id = String::from_utf16_lossy(&info.device).trim_end_matches('\0').to_owned();
+            let label = id.replace(r"\\.\DISPLAY", "Display ");
+            let displays = &mut *(data as *mut Vec<Display>);
+            displays.push(Display { id, label, primary: info.flags & 1 != 0, handle: m, screen: info.screen, work: info.work });
+        }
+        1
+    }
+    let mut displays = Vec::new();
+    unsafe { EnumDisplayMonitors(0, std::ptr::null(), collect, &mut displays as *mut _ as isize); }
+    displays
+}
+
+impl Display {
+    fn taskbar(&self) -> H {
+        let primary = taskbar();
+        unsafe {
+            if primary != 0 && MonitorFromWindow(primary, 2) == self.handle { return primary; }
+            let class = wide("Shell_SecondaryTrayWnd");
+            let mut h = 0;
+            loop {
+                h = FindWindowExW(0, h, class.as_ptr(), std::ptr::null());
+                if h == 0 || MonitorFromWindow(h, 2) == self.handle { return h; }
+            }
+        }
+    }
+
+    fn scale(&self, bar: H) -> f32 {
+        let (mut x, mut y) = (0, 0);
+        unsafe {
+            if GetDpiForMonitor(self.handle, 0, &mut x, &mut y) != 0 { x = GetDpiForWindow(bar); }
+        }
+        if x == 0 { 1.0 } else { x as f32 / 96.0 }
+    }
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -33,27 +95,68 @@ static REFRESH: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 static CARD: Mutex<Option<(CardRequest, Instant)>> = Mutex::new(None);
 
 fn env() -> Arc<Mutex<SnapshotEnv>> { ENV.get().expect("window::init not called").clone() }
-fn scale() -> f32 { let h = STRIP.load(SeqCst); if h == 0 { 1.0 } else { unsafe { GetDpiForWindow(h) as f32 / 96.0 } } }
 fn visible() -> bool { env().lock().unwrap().visible }
 
-/// Free width left of the first taskbar button (UI Automation), minus margins; 360 until measured.
-fn budget_px(dpr: f32) -> u32 {
-    match crate::uia::left_px() {
-        Some(l) => ((l as f32 / dpr) as i32 - 16).clamp(300, 440) as u32,
-        None => 360,
+fn edge_of(bar: Rect, screen: Rect) -> Edge {
+    if bar.b - bar.t > bar.r - bar.l {
+        if (bar.l - screen.l).abs() < (bar.r - screen.r).abs() { Edge::Left } else { Edge::Right }
+    } else if (bar.t - screen.t).abs() < (bar.b - screen.b).abs() { Edge::Top } else { Edge::Bottom }
+}
+
+fn choose_side(mode: Placement, previous: Option<Side>, left: f32, right: f32) -> Side {
+    match mode {
+        Placement::Left => Side::Left,
+        Placement::Right => Side::Right,
+        Placement::Auto => match previous {
+            Some(Side::Left) if right <= left + 24.0 => Side::Left,
+            Some(Side::Right) if left <= right + 24.0 => Side::Right,
+            _ if right > left => Side::Right,
+            _ => Side::Left,
+        },
     }
 }
 
+fn budget_px(gap: i32, scale: f32) -> u32 {
+    let margin = (MARGIN_LOGICAL * scale).ceil() as i32;
+    ((gap - 2 * margin) as f32 / scale) as u32
+}
+
+fn dock_for(edge: Edge, chosen: Side, budget: u32) -> Dock {
+    let side = if matches!(edge, Edge::Left | Edge::Right) || budget < 110 { Side::Float } else { chosen };
+    Dock { edge, side }
+}
+
+#[derive(Clone)]
+struct Layout {
+    id: String, bar: Rect, work: Rect, tray: i32, scale: f32, dock: Dock, budget: u32,
+    position: Option<(i32, i32)>, mode: Placement, chosen: Option<Side>,
+}
+static LAYOUT: Mutex<Option<Layout>> = Mutex::new(None);
+static DRAGGING: AtomicBool = AtomicBool::new(false);
+
 fn place() {
     let me = STRIP.load(SeqCst);
-    if me == 0 { return; }
-    let (r, s) = (rect(taskbar()), scale());
-    let budget = env().lock().unwrap().budget_px;
-    let w = WIDTH.load(SeqCst).clamp(40, budget.max(40));
-    let (x, wpx, hpx) = (r.l + (MARGIN_LOGICAL * s) as i32, (w as f32 * s) as i32, r.b - r.t);
+    let Some(layout) = LAYOUT.lock().unwrap().clone() else { return };
+    if DRAGGING.load(SeqCst) { return; }
+    let Layout { bar, work, tray, scale, dock, budget, position, .. } = layout;
+    let margin = (MARGIN_LOGICAL * scale).ceil() as i32;
+    let w = (WIDTH.load(SeqCst).clamp(40, budget) as f32 * scale).ceil() as i32;
+    let (x, y, h) = match dock.side {
+        Side::Float => {
+            let h = (48.0 * scale).round() as i32;
+            let (x, y) = position.map(|(x, y)| (
+                work.l.saturating_add((x as f32 * scale).round() as i32),
+                work.t.saturating_add((y as f32 * scale).round() as i32),
+            )).unwrap_or((work.r - w - margin, work.b - h - margin));
+            (x.min(work.r - w).max(work.l), y.min(work.b - h).max(work.t), h)
+        }
+        Side::Right => (tray - margin - w, bar.t, bar.b - bar.t),
+        Side::Left => (bar.l + margin, bar.t, bar.b - bar.t),
+    };
     let cur = rect(me);
-    if (cur.l, cur.t, cur.r - cur.l, cur.b - cur.t) == (x, r.t, wpx, hpx) { return; } // no-op moves still cost a repaint
-    unsafe { SetWindowPos(me, TOPMOST, x, r.t, wpx, hpx, FLAGS_PLACE); }
+    if (cur.l, cur.t, cur.r - cur.l, cur.b - cur.t) != (x, y, w, h) {
+        unsafe { SetWindowPos(me, TOPMOST, x, y, w, h, FLAGS_PLACE); }
+    }
 }
 
 fn reassert() {
@@ -61,26 +164,55 @@ fn reassert() {
 }
 
 /// Hide while a full-screen app/presentation is up or the taskbar is auto-hidden and tucked away.
-fn should_show() -> bool {
+fn should_show(bar: Rect, screen: Rect, floating: bool) -> bool {
     unsafe {
         let mut st = 0i32;
         if SHQueryUserNotificationState(&mut st) == 0 && matches!(st, 2 | 3 | 4) { return false; }
+        if floating && bar.b <= bar.t { return true; }
         let mut d: AppBarData = std::mem::zeroed();
         d.size = std::mem::size_of::<AppBarData>() as u32;
-        let autohide = SHAppBarMessage(4, &mut d) & 1 != 0; // ABM_GETSTATE, ABS_AUTOHIDE
-        !(autohide && rect(taskbar()).t >= GetSystemMetrics(1) - 4)
+        SHAppBarMessage(4, &mut d) & 1 == 0 || (bar.b.min(screen.b) - bar.t.max(screen.t) > 4
+            && bar.r.min(screen.r) - bar.l.max(screen.l) > 4)
     }
 }
 
-/// Re-read theme, DPI and visibility; notify the core and show/hide the strip when anything changed.
-fn update_env() {
+pub(crate) fn update_env(uia: Option<&windows::Win32::UI::Accessibility::IUIAutomation>) {
     let Some(app) = APP.get() else { return };
-    let (theme, vis, dpr) = (if crate::theme::taskbar_is_light() { Theme::Light } else { Theme::Dark }, should_show(), scale());
-    let budget = budget_px(dpr);
+    let ctx = app.state::<Arc<crate::app::Ctx>>();
+    let displays = list_monitors();
+    let (display, mode) = {
+        let cfg = ctx.cfg.lock().unwrap();
+        let target = displays.iter().find(|d| Some(&d.id) == cfg.monitor.as_ref())
+            .or_else(|| displays.iter().find(|d| d.primary));
+        let Some(display) = target else { return };
+        (display, cfg.placement)
+    };
+    let hwnd = display.taskbar();
+    let bar = rect(hwnd);
+    let dpr = display.scale(hwnd);
+    let edge = if hwnd == 0 { Edge::Bottom } else { edge_of(bar, display.screen) };
+    let gaps = uia.filter(|_| hwnd != 0 && matches!(edge, Edge::Top | Edge::Bottom))
+        .and_then(|u| crate::uia::measure(u, hwnd, bar)).unwrap_or_default();
+    if DRAGGING.load(SeqCst) { return; }
+    let previous = LAYOUT.lock().unwrap().as_ref()
+        .filter(|l| l.id == display.id && l.mode == mode && l.dock.edge == edge)
+        .and_then(|l| l.chosen);
+    let chosen = choose_side(mode, previous, gaps.left as f32 / dpr, gaps.right as f32 / dpr);
+    let gap = if chosen == Side::Left { gaps.left } else { gaps.right };
+    let mut budget = budget_px(gap, dpr);
+    let dock = dock_for(edge, chosen, budget);
+    let chosen = if gaps.left == 0 && gaps.right == 0 { previous } else { Some(chosen) };
+    if dock.side == Side::Float { budget = 220; }
+    let position = ctx.cfg.lock().unwrap().float_positions.get(&display.id).copied();
+    *LAYOUT.lock().unwrap() = Some(Layout { id: display.id.clone(), bar, work: display.work, tray: gaps.tray,
+        scale: dpr, dock, budget, position, mode, chosen });
+    let vis = should_show(bar, display.screen, dock.side == Side::Float);
+    let theme = if crate::theme::taskbar_is_light() { Theme::Light } else { Theme::Dark };
     let changed = {
         let e = env();
         let mut e = e.lock().unwrap();
-        let c = e.theme != theme || e.visible != vis || (e.dpr - dpr).abs() > f32::EPSILON || e.budget_px != budget;
+        let c = e.theme != theme || e.visible != vis || (e.dpr - dpr).abs() > f32::EPSILON || e.budget_px != budget || e.dock != dock;
+        e.dock = dock;
         (e.theme, e.visible, e.dpr, e.budget_px) = (theme, vis, dpr, budget);
         c
     };
@@ -108,13 +240,32 @@ unsafe extern "system" fn wndproc(h: H, m: u32, wp: usize, lp: isize) -> isize {
     const WM_TIMER: u32 = 0x113; const WM_DISPLAYCHANGE: u32 = 0x7E; const WM_DPICHANGED: u32 = 0x2E0; const WM_SETTINGCHANGE: u32 = 0x1A;
     let tc = TASKBAR_CREATED.load(SeqCst);
     if (tc != 0 && m == tc) || m == WM_DISPLAYCHANGE || m == WM_DPICHANGED || m == WM_SETTINGCHANGE {
-        update_env();
+        crate::uia::refresh();
     } else if m == WM_TIMER {
         reassert();
-        update_env();
         card_gc();
     }
     DefWindowProcW(h, m, wp, lp)
+}
+
+unsafe extern "system" fn on_move(_: H, event: u32, hwnd: H, _: i32, _: i32, _: u32, _: u32) {
+    if hwnd != STRIP.load(SeqCst) { return; }
+    if event == 10 {
+        DRAGGING.store(true, SeqCst);
+        return;
+    }
+    let layout = LAYOUT.lock().unwrap().clone();
+    if let Some(l) = layout.filter(|l| l.dock.side == Side::Float) {
+        let r = rect(hwnd);
+        let pos = (((r.l - l.work.l) as f32 / l.scale).round() as i32,
+                   ((r.t - l.work.t) as f32 / l.scale).round() as i32);
+        let ctx = APP.get().unwrap().state::<Arc<crate::app::Ctx>>();
+        let mut cfg = ctx.cfg.lock().unwrap();
+        cfg.float_positions.insert(l.id, pos);
+        if let Err(e) = crate::config::save(&cfg) { crate::app::log(&format!("save floating position: {e}")); }
+    }
+    DRAGGING.store(false, SeqCst);
+    crate::uia::refresh();
 }
 
 fn message_thread() {
@@ -126,6 +277,7 @@ fn message_thread() {
         // hidden top-level window (message-only windows do not receive broadcasts)
         let h = CreateWindowExW(0, cls.as_ptr(), cls.as_ptr(), 0, 0, 0, 0, 0, 0, 0, 0, std::ptr::null());
         SetWinEventHook(3, 3, 0, on_foreground, 0, 0, 0); // EVENT_SYSTEM_FOREGROUND
+        SetWinEventHook(10, 11, 0, on_move, std::process::id(), 0, 0); // MOVESIZESTART / END
         SetTimer(h, 1, 2000, 0);
         let mut m: Msg = std::mem::zeroed();
         while GetMessageW(&mut m, 0, 0, 0) > 0 { TranslateMessage(&m); DispatchMessageW(&m); }
@@ -141,7 +293,13 @@ pub fn init(app: &AppHandle, env_: Arc<Mutex<SnapshotEnv>>, refresh: Box<dyn Fn(
     STRIP.store(hwnd, SeqCst);
     no_activate(hwnd);
     env().lock().unwrap().visible = false; // update_env shows the window once it knows
-    update_env();
+    if let Err(e) = app.add_capability(r#"{"identifier":"strip-drag","windows":["strip"],"permissions":["core:window:allow-start-dragging"]}"#) {
+        crate::app::log(&format!("strip drag capability: {e}"));
+    }
+    app.listen("settings", |_| crate::uia::refresh());
+    win.on_window_event(|event| {
+        if matches!(event, tauri::WindowEvent::ScaleFactorChanged { .. }) { crate::uia::refresh(); }
+    });
     crate::uia::spawn();
     std::thread::spawn(message_thread);
 }
@@ -188,10 +346,16 @@ pub fn show_card(app: &AppHandle, req: &CardRequest) {
         let ex = GetWindowLongPtrW(hw, -20) | TOOLWINDOW;
         SetWindowLongPtrW(hw, -20, if stats { ex & !NOACTIVATE } else { ex | NOACTIVATE }); // popover takes focus, hover card never does
     }
-    let (s, tb, strip) = (scale(), rect(taskbar()), rect(STRIP.load(SeqCst)));
+    let Some(layout) = LAYOUT.lock().unwrap().clone() else { return };
+    let (s, work, strip) = (layout.scale, layout.work, rect(STRIP.load(SeqCst)));
     let (w, h) = ((req.width as f32 * s) as i32, (req.height as f32 * s) as i32);
     let x = strip.l + (req.anchor_x as f32 * s) as i32;
-    let y = tb.t - (MARGIN_LOGICAL * s) as i32 - h;
+    let x = x.min(work.r - w).max(work.l);
+    let margin = (MARGIN_LOGICAL * s).ceil() as i32;
+    let above = strip.t - margin - h;
+    let below = strip.b + margin;
+    let down = if layout.dock.side == Side::Float { above < work.t } else { layout.dock.edge == Edge::Top };
+    let y = (if down { below } else { above }).min(work.b - h).max(work.t);
     unsafe { SetWindowPos(hw, TOPMOST, x, y, w, h, FLAGS_PLACE); }
     CARD_STATS.store(stats, SeqCst);
     CARD_PENDING.store(true, SeqCst);
@@ -242,3 +406,40 @@ pub fn hide_card(app: &AppHandle) {
 }
 
 pub fn last_card() -> Option<CardRequest> { CARD.lock().unwrap().as_ref().map(|(r, _)| r.clone()) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_switches_only_beyond_24_logical_pixels() {
+        assert_eq!(choose_side(Placement::Auto, None, 0., 400.), Side::Right);
+        assert_eq!(choose_side(Placement::Auto, Some(Side::Left), 200., 224.), Side::Left);
+        assert_eq!(choose_side(Placement::Auto, Some(Side::Left), 200., 224.5), Side::Right);
+        assert_eq!(choose_side(Placement::Auto, Some(Side::Right), 224., 200.), Side::Right);
+        assert_eq!(choose_side(Placement::Auto, Some(Side::Right), 225., 200.), Side::Left);
+        assert_eq!(choose_side(Placement::Left, None, 0., 400.), Side::Left);
+        assert_eq!(choose_side(Placement::Right, None, 400., 0.), Side::Right);
+    }
+
+    #[test]
+    fn margins_and_float_threshold_are_logical() {
+        assert_eq!(budget_px(0, 1.), 0);
+        assert_eq!(budget_px(251, 2.), 109);
+        assert_eq!(budget_px(252, 2.), 110);
+        assert_eq!(dock_for(Edge::Bottom, Side::Left, 109).side, Side::Float);
+        assert_eq!(dock_for(Edge::Top, Side::Right, 110).side, Side::Right);
+        for edge in [Edge::Left, Edge::Right] {
+            assert_eq!(dock_for(edge, Side::Left, 500).side, Side::Float);
+        }
+    }
+
+    #[test]
+    fn edges_are_relative_to_monitor() {
+        let screen = Rect { l: -1600, r: 0, t: -900, b: 0 };
+        assert_eq!(edge_of(Rect { b: -852, ..screen }, screen), Edge::Top);
+        assert_eq!(edge_of(Rect { t: -48, ..screen }, screen), Edge::Bottom);
+        assert_eq!(edge_of(Rect { r: -1552, ..screen }, screen), Edge::Left);
+        assert_eq!(edge_of(Rect { l: -48, ..screen }, screen), Edge::Right);
+    }
+}

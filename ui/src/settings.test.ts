@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import fixture from '../../src-tauri/tests/fixtures/snapshot.example.json';
-import type { Settings, Snapshot } from './contract';
+import type { Snapshot } from './contract';
 import { burnRow } from './cardView';
 import { ctxStage, heatStep } from './heat';
 import { assignAccessories, buildLayout } from './layout';
+import { dockLayout, positionHtml } from './placement';
 import { activeReaction, waitLabel } from './reactions';
 import { accessoriesHtml, applyAccessory, applyChange, hooksHtml, settingsHtml } from './settingsView';
 
 const snap = fixture as unknown as Snapshot;
-const defaults: Settings = { soundsPermission: true, soundsDone: true, toastPermission: true, toastDone: false, toastUsage: true, usageWarnPct: 80, startWithWindows: false, accessories: {} };
+const defaults = { placement: 'auto' as const, monitor: null, soundsPermission: true, soundsDone: true, toastPermission: true, toastDone: false, toastUsage: true, usageWarnPct: 80, startWithWindows: false, accessories: {} };
 
 describe('settings form', () => {
   it('renders one labelled control per setting with the stored values', () => {
@@ -117,5 +118,22 @@ describe('reactions and the wait timer', () => {
     const l = buildLayout({ ...snap, sessions: [s('done', { unseenDone: true }), s('typing', { unseenDone: true }), s('needs-permission', { waitingSinceMs: 5 }), s('typing', { id: 'w', waitingSinceMs: 5 })] });
     expect(l.slots.map(x => x.unseen)).toEqual([true, false, false, false]);
     expect(l.slots.map(x => x.waitingSinceMs)).toEqual([null, null, 5, null]);
+  });
+});
+
+describe('widget position', () => {
+  it('right side mirrors, float is a panel, left and unknown are plain', () => {
+    expect(dockLayout({ edge: 'bottom', side: 'right' })).toEqual({ direction: 'row-reverse', floating: false });
+    expect(dockLayout({ edge: 'bottom', side: 'float' })).toEqual({ direction: 'row', floating: true });
+    expect(dockLayout({ edge: 'top', side: 'left' })).toEqual({ direction: 'row', floating: false });
+    expect(dockLayout().direction).toBe('row');
+  });
+  it('monitor select only with more than one display; the chosen side is checked', () => {
+    const one = [{ id: 'a', label: 'A', primary: true }], two = [...one, { id: 'b', label: 'B', primary: false }];
+    expect(positionHtml(defaults, one)).not.toContain('id="monitor"');
+    const h = positionHtml({ ...defaults, placement: 'right', monitor: 'b' }, two);
+    expect(h).toContain('id="monitor"');
+    expect(h).toMatch(/name="placement"[^>]*value="right" checked/);
+    expect(h).toMatch(/value="b" selected/);
   });
 });

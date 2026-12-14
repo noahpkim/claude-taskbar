@@ -73,10 +73,12 @@ fn install_preserves_foreign_content_and_adds_all_events() {
         assert_eq!(foreign(&before), foreign(&after), "{name}: foreign handlers, in order");
         assert_eq!(status(&p, &plan()).unwrap(), InstallStatus::Installed, "{name}");
         let hooks = after["hooks"].as_object().unwrap();
-        assert_eq!(hooks.len() >= 13, true, "{name}");
+        assert_eq!(hooks.len() >= 14, true, "{name}");
         assert_eq!(hooks["SessionStart"].as_array().unwrap().last().unwrap()["hooks"][0]["type"], "command");
         assert_eq!(hooks["PreToolUse"].as_array().unwrap().last().unwrap()["matcher"], "*");
-        assert!(hooks["Stop"].as_array().unwrap().last().unwrap().get("matcher").is_none());
+        let stop = hooks["Stop"].as_array().unwrap().last().unwrap();
+        assert!(stop.get("matcher").is_none());
+        assert_eq!(hooks["Interrupt"].as_array().unwrap().last().unwrap(), stop);
     }
 }
 
@@ -188,7 +190,7 @@ fn missing_and_zero_byte_files_are_created_without_trouble() {
     let (_d2, p2) = copy_of("settings_empty.json");
     fs::write(&p2, b"").unwrap();
     assert!(install(&p2, &plan()).unwrap().changed);
-    assert_eq!(json(&p2)["hooks"].as_object().unwrap().len(), 13);
+    assert_eq!(json(&p2)["hooks"].as_object().unwrap().len(), 14);
     drop(d);
 }
 

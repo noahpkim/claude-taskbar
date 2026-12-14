@@ -110,7 +110,7 @@ fn uninstall_hooks(ctx: State<Arc<Ctx>>) -> HooksStatus { hooks_status_of(&chang
 pub fn run() {
     if !crate::win32::single_instance() { return; } // already running: exit quietly
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![get_snapshot, set_strip_width, focus_session, show_card, hide_card, get_card, card_ready, get_stats, get_settings, set_settings, hooks_status, install_hooks, uninstall_hooks, open_settings])
+        .invoke_handler(tauri::generate_handler![window::list_monitors, get_snapshot, set_strip_width, focus_session, show_card, hide_card, get_card, card_ready, get_stats, get_settings, set_settings, hooks_status, install_hooks, uninstall_hooks, open_settings])
         .setup(|app| {
             let cfg = config::load();
             let env = Arc::new(Mutex::new(SnapshotEnv::default()));

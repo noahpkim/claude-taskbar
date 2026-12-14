@@ -1,12 +1,16 @@
 /* Strip styles. Tokens only (public/tokens.css). */
 * { box-sizing: border-box; margin: 0; }
 html, body { background: transparent; overflow: hidden; user-select: none; cursor: default; }
-#strip { display: flex; align-items: center; height: 48px; padding-left: 12px; gap: 16px; width: max-content;
+#strip { display: flex; align-items: center; height: 48px; padding: 0 min(6px, 10%); gap: 16px; overflow: hidden;
   font: 12px/1 var(--font); color: var(--text); }
 #meter, #agents { display: flex; align-items: center; }
-#agents { gap: 4px; }
+#agents { flex: none; gap: 10px; }
+#agents:empty { display: none; }
+#meter { flex: 1; min-width: 0; overflow: hidden; }
+#strip.compact .use { column-gap: 2px; }
+#strip.compact .v { font-size: 13px; }
 .use { display: grid; grid-template-columns: auto 1fr; column-gap: 6px; row-gap: 3px; align-items: baseline; white-space: nowrap;
-  padding: 3px 6px; margin-left: -6px; border-radius: var(--r-1); }
+  padding: 3px 0; width: 100%; border-radius: var(--r-1); }
 .use:hover { background: var(--hover); }
 .use .k { color: var(--text-2); }
 .use .v { font: 600 15px/1 var(--font); font-variant-numeric: tabular-nums; }
@@ -16,7 +20,7 @@ html, body { background: transparent; overflow: hidden; user-select: none; curso
 .bar b { display: block; height: 100%; border-radius: 2px; background: var(--text); }
 .bar.warn b { background: var(--warn); } .bar.crit b { background: var(--crit); }
 .v.warn { color: var(--warn); } .v.crit { color: var(--crit); }
-.use.na { display: block; color: var(--text-3); line-height: 1.35; min-width: 96px; }
+.use.na { display: block; color: var(--text-3); line-height: 1.35; font-size: 11px; }
 .use.na small { display: block; font-size: 11px; }
 .ag { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 44px; padding: 0 4px; border-radius: var(--r-1); position: relative; }
 .ag:hover { background: var(--hover); }
@@ -24,6 +28,7 @@ html, body { background: transparent; overflow: hidden; user-select: none; curso
 .ag.need { background: color-mix(in srgb, var(--warn) 16%, transparent); }
 [data-theme="light"] .ag.need { background: color-mix(in srgb, var(--warn) 12%, transparent); }
 .row1 { display: flex; align-items: center; gap: 2px; height: 24px; }
+.minis:has(> :only-child) { grid-template-columns: 14px; }
 .minis { display: grid; grid-template-columns: repeat(2, 14px); grid-auto-rows: 12px; }
 .pw { position: relative; width: 24px; height: 24px; display: grid; place-items: center; }
 .ov { position: absolute; }
@@ -35,3 +40,6 @@ html, body { background: transparent; overflow: hidden; user-select: none; curso
 .mw .ov { top: 0; left: 0; }
 .ag .wt { font: 600 10px/10px var(--font); font-variant-numeric: tabular-nums; color: var(--warn); margin-top: 2px; letter-spacing: .01em; }
 .ag.hasw { padding-top: 4px; padding-bottom: 4px; }
+/* floating panel: same content, rounded, with room to grab */
+#strip.float { background: var(--card); outline: 1px solid var(--card-edge); outline-offset: -1px; border-radius: 12px; box-shadow: var(--card-shadow); cursor: grab; }
+#strip.float :is(.ag, .use, .more) { cursor: default; }

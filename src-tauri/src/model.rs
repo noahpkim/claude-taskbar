@@ -17,7 +17,7 @@ impl AgentState {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum HookName {
     SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, PermissionRequest,
-    PermissionDenied, Notification, SubagentStart, SubagentStop, Stop, StopFailure, SessionEnd,
+    PermissionDenied, Notification, SubagentStart, SubagentStop, Stop, StopFailure, Interrupt, SessionEnd,
 }
 
 impl HookName {
@@ -29,7 +29,7 @@ impl HookName {
             "PostToolUseFailure" => PostToolUseFailure, "PermissionRequest" => PermissionRequest,
             "PermissionDenied" => PermissionDenied, "Notification" => Notification,
             "SubagentStart" => SubagentStart, "SubagentStop" => SubagentStop, "Stop" => Stop,
-            "StopFailure" => StopFailure, "SessionEnd" => SessionEnd,
+            "StopFailure" => StopFailure, "Interrupt" => Interrupt, "SessionEnd" => SessionEnd,
             _ => return None,
         })
     }
@@ -249,10 +249,19 @@ pub enum Effect { Changed, Notify(Notify) }
 #[serde(rename_all = "lowercase")]
 pub enum Theme { Dark, Light }
 
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Edge { #[default] Bottom, Top, Left, Right }
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Side { #[default] Left, Right, Float }
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub struct Dock { pub edge: Edge, pub side: Side }
+
 #[derive(Clone, Debug)]
-pub struct SnapshotEnv { pub theme: Theme, pub visible: bool, pub budget_px: u32, pub dpr: f32 }
+pub struct SnapshotEnv { pub theme: Theme, pub visible: bool, pub budget_px: u32, pub dpr: f32, pub dock: Dock }
 impl Default for SnapshotEnv {
-    fn default() -> Self { SnapshotEnv { theme: Theme::Dark, visible: true, budget_px: 440, dpr: 1.0 } }
+    fn default() -> Self { SnapshotEnv { theme: Theme::Dark, visible: true, budget_px: 440, dpr: 1.0, dock: Dock::default() } }
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -294,4 +303,6 @@ pub struct Snapshot {
     pub v: u8, pub seq: u64, pub sessions: Vec<SessionView>, pub usage: UsageView,
     pub sweat: bool, pub sounds: bool, pub theme: Theme, pub visible: bool,
     pub budget_px: u32, pub dpr: f32,
+    #[serde(default)]
+    pub dock: Dock,
 }

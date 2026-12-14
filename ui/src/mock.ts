@@ -1,4 +1,4 @@
-// Browser-only dev mode: ?mock[&states=needs-permission,typing,...][&theme=light][&budget=360][&usage=unavailable|stale][&subs=N][&long=1][&usage=93][&hooks=installed|outdated|not-installed|failed][&ctx=45,75,95][&hot=0][&card=0][&unseen=1][&wait=4][&react=commit|push|tests][&accs=api-server:crown]
+// Browser-only dev mode: ?mock[&states=needs-permission,typing,...][&theme=light][&budget=360][&usage=unavailable|stale][&subs=N][&long=1][&usage=93][&hooks=installed|outdated|not-installed|failed][&ctx=45,75,95][&hot=0][&dock=left|right|float|top][&monitors=2][&card=0][&unseen=1][&wait=4][&react=commit|push|tests][&accs=api-server:crown]
 import { mockIPC } from '@tauri-apps/api/mocks';
 import fixture from '../../src-tauri/tests/fixtures/snapshot.example.json';
 import type { AgentState, Settings, Snapshot, Stats } from './contract';
@@ -42,12 +42,16 @@ export async function installMock() {
   if (q.get('unseen')) { const s = snap.sessions[+q.get('unseen')!]; if (s) { s.state = 'done'; s.unseenDone = true; } }
   if (q.get('wait')) for (const s of snap.sessions) if (s.state === 'needs-permission') s.waitingSinceMs = Date.now() - +q.get('wait')! * 60_000;
   if (q.get('react') && snap.sessions[0]) snap.sessions[0].reaction = { kind: q.get('react') as 'commit', atMs: Date.now() };
+  const dock = q.get('dock');
+  if (dock === 'top') snap.dock = { edge: 'top', side: 'left' };
+  if (dock === 'left' || dock === 'right' || dock === 'float') snap.dock = { edge: 'bottom', side: dock };
   const card = q.get('card');
-  let settings: Settings = { soundsPermission: true, soundsDone: true, toastPermission: true, toastDone: false, toastUsage: true, usageWarnPct: 80, startWithWindows: true, accessories: Object.fromEntries((q.get('accs') ?? '').split(',').filter(Boolean).map(x => x.split(':'))) };
+  let settings: Settings = { soundsPermission: true, soundsDone: true, toastPermission: true, toastDone: false, toastUsage: true, usageWarnPct: 80, startWithWindows: true, placement: 'auto', monitor: null, accessories: Object.fromEntries((q.get('accs') ?? '').split(',').filter(Boolean).map(x => x.split(':'))) };
   mockIPC((cmd, args) => {
     if (cmd === 'get_snapshot') return snap;
     if (cmd === 'get_stats') return STATS;
     if (cmd === 'get_settings') return settings;
+    if (cmd === 'list_monitors') return q.get('monitors') === '2' ? [{ id: 'm1', label: 'Display 1 (primary)', primary: true }, { id: 'm2', label: 'Display 2', primary: false }] : [{ id: 'm1', label: 'Display 1', primary: true }];
     if (cmd === 'set_settings') { settings = { ...(args as { settings: Settings }).settings, usageWarnPct: Math.min(95, Math.max(50, (args as { settings: Settings }).settings.usageWarnPct)) }; return settings; }
     if (cmd === 'hooks_status') return { state: q.get('hooks') ?? 'installed', text: q.get('hooks') === 'failed' ? 'Could not write settings.json' : '' };
     if (cmd === 'install_hooks') return { state: 'installed', text: '' };

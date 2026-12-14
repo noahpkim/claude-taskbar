@@ -3,19 +3,25 @@ import { listen } from '@tauri-apps/api/event';
 import type { CardRequest, FocusResult, Settings, Snapshot } from './contract';
 import { cardHeight, STATS_CARD } from './layout';
 import { render } from './render';
+import { dockLayout } from './placement';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 
 const root = document.getElementById('strip')!;
 // Shown until the first snapshot arrives (get_snapshot returns null before then).
 const EMPTY: Snapshot = {
+  dock: { edge: 'bottom', side: 'left' },
   v: 1, seq: 0, sessions: [], sweat: false, sounds: true, theme: 'dark', visible: true, budgetPx: 440, dpr: 1,
   usage: { status: 'unavailable', reason: null, fiveHour: null, sevenDay: null, fetchedAtMs: null, nextPollAtMs: null, fiveHourFullAtMs: null },
 };
-let snap = EMPTY;
-let lastWidth = 0;
+let snap: Snapshot = EMPTY;
+let lastWidth = -1;
 let accOverrides: Record<string, string> = {}; // Settings.accessories
 let warnPct = 80; // usageWarnPct setting; drives the red/sweat steps
 function apply(s: Snapshot | null) {
   snap = s ?? EMPTY;
+  const { direction, floating } = dockLayout(snap.dock);
+  root.style.flexDirection = direction;
+  root.classList.toggle('float', floating);
   const w = Math.ceil(render(snap, root, Date.now(), warnPct, accOverrides));
   if (w !== lastWidth) { lastWidth = w; void invoke('set_strip_width', { width: w }); }
 }
@@ -33,10 +39,16 @@ root.addEventListener('click', e => {
   void invoke('show_card', { req });
 });
 
-// click -> focus; pointerdown only
+// click -> focus; pointerdown only. In the floating panel, a press with no Pip or meter under it drags the window.
 root.addEventListener('pointerdown', async e => {
-  const id = e.button === 0 ? slotOf(e)?.dataset.id : undefined;
-  if (!id) return;
+  if (e.button !== 0) return;
+  const id = slotOf(e)?.dataset.id;
+  if (!id) {
+    if (root.classList.contains('float') && !(e.target as HTMLElement).closest('.ag, .use, .more')) {
+      await getCurrentWindow().startDragging().catch(err => console.warn('Drag failed:', err));
+    }
+    return;
+  }
   const r = await invoke<FocusResult>('focus_session', { sessionId: id });
   if (!r.ok) console.warn('focus_session failed:', r.reason);
 });

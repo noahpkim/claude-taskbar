@@ -26,7 +26,11 @@ export interface UsageView {
   fetchedAtMs: number | null; nextPollAtMs: number | null;
   fiveHourFullAtMs: number | null; // forecast: when the 5h limit is reached at the current pace, null = no forecast
 }
+export type Placement = 'auto' | 'left' | 'right';
+export interface Monitor { id: string; label: string; primary: boolean }
+export interface Dock { edge: 'bottom' | 'top' | 'left' | 'right'; side: 'left' | 'right' | 'float' }
 export interface Snapshot {
+  dock: Dock;
   v: 1; seq: number;
   sessions: SessionView[];
   usage: UsageView; sweat: boolean; sounds: boolean;
@@ -54,6 +58,8 @@ export interface Stats {
 // Settings window (ARCHITECTURE 15). Commands: get_settings() -> Settings; set_settings({settings}) -> Settings (stored values, usageWarnPct clamped);
 // hooks_status() / install_hooks() / uninstall_hooks() -> HooksStatus.
 export interface Settings {
+  placement: Placement;
+  monitor: string | null;
   soundsPermission: boolean; soundsDone: boolean;
   toastPermission: boolean; toastDone: boolean; toastUsage: boolean;
   usageWarnPct: number; // 50..95

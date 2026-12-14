@@ -3,7 +3,7 @@ import type { HooksStatus, Settings } from './contract';
 import { ACCESSORIES } from './layout';
 
 export const WARN_MIN = 50, WARN_MAX = 95;
-type BoolKey = Exclude<{ [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings], never>;
+type BoolKey = { [K in keyof Settings]-?: Settings[K] extends boolean ? K : never }[keyof Settings];
 
 /** The new Settings after control `id` changed to `value`; the threshold is clamped like the backend does. */
 export function applyChange(s: Settings, id: keyof Settings, value: boolean | number): Settings {

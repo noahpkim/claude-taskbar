@@ -1,5 +1,6 @@
 {
   "v": 1, "seq": 7,
+  "dock": { "edge": "bottom", "side": "left" },
   "sessions": [
     { "id": "s-1", "project": "api-server", "cwd": "C:/Users/dev/projects/api-server",
       "state": "needs-permission", "ownState": "thinking", "childNeedsYou": false, "needsInput": false,

@@ -2,5 +2,5 @@
   "identifier": "default",
   "description": "strip, card and settings windows",
   "windows": ["strip", "card", "settings"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "core:window:allow-start-dragging"]
 }

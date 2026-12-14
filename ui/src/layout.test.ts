@@ -88,3 +88,36 @@ describe('layout', () => {
     expect(buildLayout(withSessions([])).slots[0]).toMatchObject({ id: '', project: '', state: 'asleep' });
   });
 });
+
+describe('shrink ladder', () => {
+  const three = ['a', 'b', 'c'].map(id => sess(id, 'typing'));
+  const at = (budgetPx: number) => buildLayout(withSessions(three, budgetPx));
+  it('never exceeds the budget, from full down to meter only', () => {
+    for (let b = 0; b <= 440; b++) expect(at(b).width).toBeLessThanOrEqual(b);
+  });
+  it.each([
+    // budget, visible Pips, hidden count on chip, compact meter
+    [239, 3, null, false],
+    [238, 3, null, true],
+    [196, 3, null, true],
+    [195, 2, 1, true],
+    [192, 2, 1, true],
+    [191, 1, 2, true],
+    [150, 1, 2, true],
+    [149, 1, null, true],
+    [112, 1, null, true],
+    [111, 0, null, false],
+    [107, 0, null, false],
+    [106, 0, null, true],
+  ] as const)('fits the correct step at %i px', (budget, visible, count, compact) => {
+    const l = at(budget);
+    expect(l.slots).toHaveLength(visible);
+    expect(l.more?.count ?? null).toBe(count);
+    expect(l.meterOnly).toBe(visible === 0);
+    expect(l.hideReset).toBe(compact);
+  });
+  it('counts the mini on the last Pip before switching to meter only', () => {
+    expect(buildLayout(withSessions([snap.sessions[0]], 128)).slots).toHaveLength(1);
+    expect(buildLayout(withSessions([snap.sessions[0]], 127)).meterOnly).toBe(true);
+  });
+});

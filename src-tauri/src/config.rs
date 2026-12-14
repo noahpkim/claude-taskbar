@@ -2,6 +2,10 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Placement { #[default] Auto, Left, Right }
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Config {
@@ -10,13 +14,18 @@ pub struct Config {
     pub sounds_permission: bool, pub sounds_done: bool,
     pub toast_permission: bool, pub toast_done: bool, pub toast_usage: bool,
     pub usage_warn_pct: u8,
+    pub placement: Placement,
+    pub monitor: Option<String>,
+    /// Logical offsets from the display's work area origin, keyed by device name.
+    pub float_positions: std::collections::HashMap<String, (i32, i32)>,
     /// project name -> accessory name
     pub accessories: std::collections::HashMap<String, String>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { port: 47800, token: String::new(), first_run_done: false, sounds_permission: true, sounds_done: true,
+        Config { placement: Placement::Auto, monitor: None, float_positions: Default::default(),
+            port: 47800, token: String::new(), first_run_done: false, sounds_permission: true, sounds_done: true,
             toast_permission: true, toast_done: true, toast_usage: true, usage_warn_pct: 80, accessories: Default::default() }
     }
 }
@@ -29,6 +38,10 @@ pub struct Settings {
     pub toast_permission: bool, pub toast_done: bool, pub toast_usage: bool,
     pub usage_warn_pct: u8, pub start_with_windows: bool,
     #[serde(default)]
+    pub placement: Placement,
+    #[serde(default)]
+    pub monitor: Option<String>,
+    #[serde(default)]
     pub accessories: std::collections::HashMap<String, String>,
 }
 
@@ -36,12 +49,14 @@ impl Config {
     pub fn settings(&self, start_with_windows: bool) -> Settings {
         Settings { sounds_permission: self.sounds_permission, sounds_done: self.sounds_done, toast_permission: self.toast_permission,
             toast_done: self.toast_done, toast_usage: self.toast_usage, usage_warn_pct: self.usage_warn_pct.clamp(50, 95), start_with_windows,
-            accessories: self.accessories.clone() }
+            placement: self.placement, monitor: self.monitor.clone(), accessories: self.accessories.clone() }
     }
     pub fn apply(&mut self, s: &Settings) {
         self.sounds_permission = s.sounds_permission; self.sounds_done = s.sounds_done;
         self.toast_permission = s.toast_permission; self.toast_done = s.toast_done; self.toast_usage = s.toast_usage;
         self.usage_warn_pct = s.usage_warn_pct.clamp(50, 95);
+        self.placement = s.placement;
+        self.monitor = s.monitor.clone().filter(|id| !id.is_empty() && id.encode_utf16().count() < 32);
         // shortcut: bounded so a runaway page cannot grow config.json; 200 projects is plenty
         self.accessories = s.accessories.iter().take(200).map(|(k, v)| (k.chars().take(120).collect(), v.chars().take(40).collect())).collect();
     }
@@ -109,6 +124,17 @@ fn load_in(dir: &std::path::Path) -> Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn placement_defaults_and_round_trips() {
+        let mut c: Config = serde_json::from_str("{}").unwrap();
+        assert_eq!((c.placement, &c.monitor), (Placement::Auto, &None));
+        let mut s = c.settings(false);
+        s.placement = Placement::Right;
+        s.monitor = Some(r"\\.\DISPLAY2".into());
+        c.apply(&s);
+        let back: Config = serde_json::from_value(serde_json::to_value(c).unwrap()).unwrap();
+        assert_eq!(back.settings(false), s);
+        assert_eq!(serde_json::to_value(s).unwrap()["placement"], "right");
+    }
     #[test] fn accessories_round_trip_through_settings_and_config_json() {
         let mut c = Config::default();
         assert!(c.settings(false).accessories.is_empty(), "default {{}}");

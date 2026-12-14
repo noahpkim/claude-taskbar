@@ -38,3 +38,11 @@ button:disabled { opacity: .5; cursor: default; }
 .ab i { width: 24px; height: 24px; background-size: 24px 24px; image-rendering: pixelated; }
 .ab.auto { width: auto; padding: 0 8px; height: 28px; font-size: 12px; margin-left: 4px; color: var(--text-2); }
 .ab.on { border-color: var(--accent); background: var(--btn); color: var(--text); }
+/* segmented control + select */
+.segs { display: inline-flex; border: 1px solid var(--field-edge); border-radius: var(--r-1); overflow: hidden; }
+.seg input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.seg { display: grid; place-items: center; cursor: pointer; height: 28px; padding: 0 14px; font-size: 13px; }
+.seg + .seg { border-left: 1px solid var(--field-edge); }
+.seg:has(:focus-visible) { outline: 2px solid currentColor; outline-offset: -3px; }
+.seg:has(:checked) { background: var(--accent); color: var(--accent-fg); }
+select { max-width: 260px; height: 30px; padding: 0 8px; border-radius: var(--r-1); background: var(--btn); border: 1px solid var(--btn-edge); color: var(--text); font: 14px var(--font-text); }

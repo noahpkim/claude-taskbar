@@ -1,13 +1,15 @@
 // Settings page: every control applies immediately (no Save button).
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import type { HooksStatus, Settings, Snapshot } from './contract';
+import type { HooksStatus, Monitor, Placement, Settings, Snapshot } from './contract';
+import { positionHtml } from './placement';
 import { accessoriesHtml, applyAccessory, applyChange, hooksHtml, settingsHtml } from './settingsView';
 
 const app = document.getElementById('app')!;
-app.innerHTML = '<div id="form"></div><div id="accs"></div><div id="hooks"></div><div id="msg" role="alert"></div>';
-const form = document.getElementById('form')!, accsEl = document.getElementById('accs')!, hooksEl = document.getElementById('hooks')!, msg = document.getElementById('msg')!;
+app.innerHTML = '<div id="form"></div><div id="pos"></div><div id="accs"></div><div id="hooks"></div><div id="msg" role="alert"></div>';
+const form = document.getElementById('form')!, accsEl = document.getElementById('accs')!, posEl = document.getElementById('pos')!, hooksEl = document.getElementById('hooks')!, msg = document.getElementById('msg')!;
 let current: Settings | null = null;
+let monitors: Monitor[] = [];
 let projects: string[] = []; // projects of the live sessions
 let hooks: HooksStatus = { state: 'not-installed', text: '' };
 
@@ -15,6 +17,7 @@ function drawForm(s: Settings) {
   const focused = document.activeElement?.id;
   current = s;
   form.innerHTML = settingsHtml(s);
+  posEl.innerHTML = positionHtml(s, monitors);
   drawAccs();
   if (focused) document.getElementById(focused)?.focus();
 }
@@ -48,6 +51,13 @@ form.addEventListener('change', e => {
   void save(applyChange(current, t.id as keyof Settings, t.type === 'checkbox' ? t.checked : +t.value));
 });
 
+posEl.addEventListener('change', e => {
+  if (!current) return;
+  const t = e.target as HTMLInputElement | HTMLSelectElement;
+  const patch = t.id === 'monitor' ? { monitor: t.value || null } : { placement: t.value as Placement };
+  void save({ ...current, ...patch });
+});
+
 accsEl.addEventListener('click', e => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-project]');
   if (!b || !current) return;
@@ -75,6 +85,7 @@ async function start() {
   };
   await listen<Snapshot>('snapshot', e => onSnap(e.payload));
   onSnap(await invoke<Snapshot | null>('get_snapshot'));
+  try { monitors = await invoke<Monitor[]>('list_monitors'); } catch { /* older backend: no monitor choice */ }
   drawForm(await invoke<Settings>('get_settings'));
   hooks = await invoke<HooksStatus>('hooks_status');
   drawHooks();

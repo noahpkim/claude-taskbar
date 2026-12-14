@@ -7,7 +7,7 @@ export type MiniKind = 'asleep' | 'working' | 'thinking' | 'needs-permission' | 
 export interface Slot { id: string; project: string; acc: number; ctx: number; hot: boolean; state: AgentState; chip: boolean; amber: boolean; minis: MiniKind[]; miniCount: number; childDot: boolean; sweat: boolean; unseen: boolean; waitingSinceMs: number | null; reaction: SessionView['reaction']; width: number }
 export interface Layout {
   slots: Slot[]; more: { count: number; needsYou: boolean } | null;
-  foldMinis: boolean; hideReset: boolean; hideTimer: boolean; width: number; accs: Map<string, number>;
+  foldMinis: boolean; hideReset: boolean; hideTimer: boolean; meterOnly: boolean; width: number; accs: Map<string, number>;
 }
 
 const RANK: Record<AgentState, number> = {
@@ -106,10 +106,18 @@ export function buildLayout(snap: Snapshot, prev: string[] = [], prevAcc?: Map<s
     const slots = vis.map(s => ({ ...s, width: baseWidth(s, foldMinis) }));
     const hidden = all.filter((_, i) => !keep.has(i));
     const more = hidden.length ? { count: hidden.length, needsYou: hidden.some(s => s.amber) } : null;
-    const width = PAD + (hideReset ? METER_COMPACT : METER) + GAP + slots.reduce((w, s) => w + s.width, 0)
-      + SLOT_GAP * (slots.length - 1) + (more ? SLOT_GAP + MORE : 0);
-    // shortcut: below one slot we stop and overflow, strip is clamped by Rust anyway
-    if (width <= snap.budgetPx || (step >= 2 && slots.length <= 1)) return { slots, more, foldMinis, hideReset, hideTimer: step >= 2, width, accs };
+    const contentWidth = PAD + (hideReset ? METER_COMPACT : METER) + GAP + slots.reduce((w, s) => w + s.width, 0)
+      + SLOT_GAP * (slots.length - 1);
+    const width = contentWidth + (more ? SLOT_GAP + MORE : 0);
+    if (width <= snap.budgetPx) return { slots, more, foldMinis, hideReset, hideTimer: step >= 2, meterOnly: false, width, accs };
+    if (step >= 2 && slots.length === 1) {
+      // Keep the last Pip until even dropping the overflow chip won't make room.
+      if (contentWidth <= snap.budgetPx) {
+        return { slots, more: null, foldMinis, hideReset, hideTimer: true, meterOnly: false, width: contentWidth, accs };
+      }
+      const full = PAD + METER <= snap.budgetPx;
+      return { slots: [], more: null, foldMinis, hideReset: !full, hideTimer: true, meterOnly: true, width: full ? PAD + METER : Math.min(PAD + METER_COMPACT, snap.budgetPx), accs };
+    }
   }
 }
 export const STATS_CARD = { width: 300, height: 250 };
