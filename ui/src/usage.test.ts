@@ -108,45 +108,50 @@ describe('hover card', () => {
 
 describe('stats popover', () => {
   const stats: Stats = {
-    dayStartMs: new Date(2026, 11, 9, 12).getTime(), sessions: 7, messages: 63, tokens: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4, total: 3_800_000 },
+    dayStartMs: new Date(2026, 11, 14).getTime(), sessions: 7, messages: 63, tokens: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4, total: 3_800_000 },
     estCostUsd: 11.456, daily: [2_100_000, 3_400_000, 0, 1_200_000, 5_600_000, 4_300_000, 3_800_000], weekTokens: 20_400_000, weekEstCostUsd: 61.84,
     streakDays: 12, unpricedModels: [], priceTableVersion: 'x', computing: false, bySession: {},
   };
-  it('pairs both plans with their own limits, reset times and meter markers', () => {
-    const window = (pct: number, hour: number) => ({ pct, precise: pct, resetsAtMs: new Date(2026, 11, 14, hour).getTime() });
-    const h = statsHtml(stats, { ...snap.usage, fiveHour: window(42, 9), sevenDay: window(18, 10) },
-      { ...codexUsage, fiveHour: window(78, 11), sevenDay: window(95, 15) });
-    expect(h).toMatch(/mk claude.*Claude.*5-hour.*42%.*resets Mon 9 am.*Weekly.*18%.*resets Mon 10 am/);
-    expect(h).toMatch(/mk codex.*GPT \(Codex\).*limit warn.*5-hour.*78%.*resets Mon 11 am.*limit crit.*Weekly.*95%.*resets Mon 3 pm.*Claude today/);
-    expect(h).not.toContain('updated');
-  });
-  it('explains the weekly tick in the popover and actual meter title', () => {
-    const legend = 'Bar = 5-hour use · tick = weekly use';
-    expect(statsHtml(stats, snap.usage)).toContain(legend);
-    expect(meterHtml(snap, 'a', false, now)).toContain(legend);
+  it('pairs each provider marker with its 5-hour bar, reset and weekly limit', () => {
+    const limit = (pct: number, reset: Date) => ({ pct, precise: pct, resetsAtMs: reset.getTime() });
+    const tomorrow = new Date(2026, 11, 15, 1);
+    const weekday = tomorrow.toLocaleDateString([], { weekday: 'short' });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(2026, 11, 14, 22));
+      const h = statsHtml(stats,
+        { ...snap.usage, fiveHour: limit(78, new Date(2026, 11, 14, 23, 15)), sevenDay: limit(95, new Date(2026, 11, 19, 16)) },
+        { ...codexUsage, fiveHour: limit(91, tomorrow), sevenDay: limit(72, new Date(2026, 11, 20, 17)) });
+      const [claude, gpt] = h.split('</section>');
+      expect(claude).toMatch(/class="pv claude warn".*class="mk claude"><\/i>Claude<\/span><b>78%<\/b>/);
+      expect(claude).toContain('<div class="bar"><i style="width:78%"></i></div>');
+      expect(claude).toMatch(/<span>resets 11:15 pm<\/span><span class="crit" title="Weekly limit resets [^"]+">week 95%<\/span>/);
+      expect(gpt).toMatch(/class="pv codex crit".*class="mk codex"><\/i>GPT<\/span><b>91%<\/b>/);
+      expect(gpt).toContain('<div class="bar"><i style="width:91%"></i></div>');
+      expect(gpt).toContain(`<span>resets ${weekday} 1 am</span>`);
+      expect(gpt).toMatch(/<span class="warn" title="Weekly limit resets [^"]+">week 72%<\/span>/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it('distinguishes missing, partial and stale observations', () => {
-    expect(statsHtml(stats, snap.usage, null)).toContain('No Codex usage yet');
+    const missing = statsHtml(stats, { ...snap.usage, status: 'unavailable', fiveHour: null, sevenDay: null }, null);
+    expect(missing).toMatch(/Claude<\/span><div class="st">Usage unavailable<\/div>/);
+    expect(missing).toMatch(/GPT<\/span><div class="st">No Codex usage yet<\/div>/);
     const cx = { ...codexUsage, stale: true, ageMs: 720_000, sevenDay: null };
-    expect(statsHtml(stats, undefined, cx)).toMatch(/Usage unavailable.*GPT.*updated 12m ago.*42%.*Weekly.*N\/A/);
-    expect(statsHtml(stats, snap.usage, { ...cx, fiveHour: null })).toContain('No Codex usage yet');
+    const [, gpt] = statsHtml(stats, snap.usage, cx).split('</section>');
+    expect(gpt).toMatch(/GPT<\/span><b>42%<\/b>.*<span>updated 12m ago<\/span>/);
+    expect(gpt).not.toContain('week ');
   });
-  it('renders today, seven day bars (today highlighted, titled), and the week totals', () => {
+  it('renders one Today line with sessions, tokens and the estimated cost', () => {
     const h = statsHtml(stats);
-    expect(h).toContain('<b>7</b><span>sessions</span>');
-    expect(h).toContain('3.8M');
-    expect(h).toContain('$11.46');
-    expect(h).toContain('12-day streak');
-    expect(h.match(/class="dy"/g)).toHaveLength(7);
-    expect(h.match(/class="pk"/g)).toHaveLength(1);
-    expect(h).toMatch(/class="pk"[^>]*title="Wed: 3\.8M tokens"/); // 9 Dec 2026 is a Wednesday
-    expect(h).toMatch(/title="Fri: 3\.4M tokens"/);
-    expect(h).toContain('20.4M tokens');
-    expect(h).toContain('$61.84 est.');
-    expect(h).not.toContain('Messages by hour');
+    expect(h.split('</section>').slice(2)).toEqual([
+      '<div class="hd st today"><span>Today</span><span>7 sessions · 3.8M tokens · <span title="API-equivalent estimate, not your bill">$11.46</span></span></div>',
+    ]);
   });
-  it('omits the streak when zero', () => {
-    expect(statsHtml({ ...stats, streakDays: 0 })).not.toContain('streak');
+  it('lists unpriced models inside the cost title', () => {
+    const h = statsHtml({ ...stats, unpricedModels: ['custom "preview"', 'local & partner'] });
+    expect(h).toContain('title="API-equivalent estimate, not your bill; excludes custom &quot;preview&quot;, local &amp; partner">$11.46');
   });
 });
 

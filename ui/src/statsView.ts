@@ -26,7 +26,7 @@ function provider(kind: 'claude' | 'codex', u: UsageView | CodexUsage | null | u
 }
 
 export function statsHtml(s: Stats, usage?: UsageView, codex?: CodexUsage | null): string {
-  const cost = `API-equivalent estimate, not your bill${s.unpricedModels.length ? `; excludes ${s.unpricedModels.join(', ').replaceAll('&', '&amp;').replaceAll('<', '&lt;')}` : ''}`;
+  const cost = `API-equivalent estimate, not your bill${s.unpricedModels.length ? `; excludes ${s.unpricedModels.join(', ').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;')}` : ''}`;
   return provider('claude', usage, usage?.status === 'stale') + provider('codex', codex, codex?.stale)
     + `<div class="hd st today"><span>Today</span><span>${s.sessions} sessions · ${compact(s.tokens.total)} tokens · <span title="${cost}">$${s.estCostUsd.toFixed(2)}</span></span></div>`;
 }
