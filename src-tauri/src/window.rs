@@ -373,13 +373,14 @@ static CARD_PENDING: AtomicBool = AtomicBool::new(false);
 static CARD_BLUR_AT: Mutex<Option<Instant>> = Mutex::new(None);
 
 pub fn show_card(app: &AppHandle, req: &CardRequest) {
-    let stats = req.kind == "stats";
+    let stats = req.kind != "agent"; // click-opened popovers (usage, hidden-session list) take focus and close on blur
     let existing = app.get_webview_window("card");
     if stats {
-        // second click on the meter closes; a click that just blurred the popover counts as that second click
+        // second click on the same control closes; a click that just blurred the popover counts as that second click
+        let same = CARD.lock().unwrap().as_ref().is_some_and(|(r, _)| r.kind == req.kind);
         let open = existing.as_ref().map_or(false, |w| w.is_visible().unwrap_or(false)) && CARD_STATS.load(SeqCst);
         let blurred = matches!(*CARD_BLUR_AT.lock().unwrap(), Some(t) if t.elapsed() < Duration::from_millis(400));
-        if open || blurred { hide_card(app); return; }
+        if same && (open || blurred) { hide_card(app); return; }
     }
     let fresh = existing.is_none();
     let win = match existing {

@@ -5,6 +5,8 @@
 
 Function SetHookDirectory
   StrCpy $INSTDIR "${HOOK_DIR}"
+  ; The old uninstaller this installer may launch inherits this, so an upgrade keeps the user's hooks.
+  System::Call 'Kernel32::SetEnvironmentVariable(t "CLAUDE_TASKBAR_UPGRADE", t "1")'
 FunctionEnd
 
 Function .onVerifyInstDir
@@ -20,7 +22,10 @@ FunctionEnd
 
 !macro NSIS_HOOK_PREUNINSTALL
   ; Tauri also runs the uninstaller during updates. Keep the user's integrations then.
+  Push $R1
+  ReadEnvStr $R1 CLAUDE_TASKBAR_UPGRADE
   ${If} $UpdateMode <> 1
+  ${AndIf} $R1 != "1"
     Push $R0
     StrCpy $R0 "$OUTDIR"
     SetOutPath "$INSTDIR"
@@ -31,4 +36,5 @@ FunctionEnd
     Pop $R0
     ClearErrors
   ${EndIf}
+  Pop $R1
 !macroend

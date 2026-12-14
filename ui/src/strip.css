@@ -7,6 +7,7 @@ html, body { background: transparent; overflow: hidden; user-select: none; curso
 #agents { flex: none; gap: 10px; }
 #agents:empty { display: none; }
 #meter { gap: 8px; flex: none; }
+#meter:empty { display: none; }
 /* meter styles A (lanes), C (rings), D (pill = A in a container); STYLE.md "Meter styles". Two sizes: 16/600 and 11. */
 .use { display: flex; align-items: center; gap: 8px; white-space: nowrap; height: 32px; border-radius: var(--r-1); font-size: 11px; font-variant-numeric: tabular-nums; flex: none; }
 .use:not(.d):hover { background: var(--hover); }

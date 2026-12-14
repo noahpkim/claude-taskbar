@@ -72,7 +72,8 @@ fn is_ours(h: &Value, source: Source) -> bool {
             let Some(rest) = u.strip_prefix("http://127.0.0.1:") else { return false };
             let Some((port, tail)) = rest.split_once("/h") else { return false };
             // `/h` (current) or `/h/<32 hex>` (older installs)
-            let tail_ok = tail.is_empty() || tail.strip_prefix('/').is_some_and(|t| t.len() == 32 && t.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+            // a bare `/h` must also carry our token header, so another local tool's hook on the same path is left alone
+            let tail_ok = (tail.is_empty() && h.pointer("/headers/X-Taskbar-Token").is_some()) || tail.strip_prefix('/').is_some_and(|t| t.len() == 32 && t.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
             !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) && tail_ok
         }),
         Some("command") => h.get("command").and_then(Value::as_str).is_some_and(|c| {
@@ -410,6 +411,15 @@ pub(crate) fn status_for(settings: &Path, plan: &InstallPlan, source: Source) ->
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn foreign_localhost_hook_without_our_token_is_not_ours() {
+        use serde_json::json;
+        let ours = json!({"type": "http", "url": "http://127.0.0.1:4545/h", "headers": {"X-Taskbar-Token": "t"}});
+        let foreign = json!({"type": "http", "url": "http://127.0.0.1:4545/h"});
+        assert!(super::is_ours(&ours, super::Source::Claude));
+        assert!(!super::is_ours(&foreign, super::Source::Claude));
+    }
+
     #[test] fn codex_hook_command_parses_in_powershell_and_old_form_is_still_ours() {
         let plan = |exe: &str| InstallPlan { port: 1, token: "t".into(), exe: exe.into() };
         let cmd = |exe: &str| desired("Stop", &plan(exe), Source::Codex).1["command"].as_str().unwrap().to_owned();
