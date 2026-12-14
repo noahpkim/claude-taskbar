@@ -45,21 +45,49 @@ pub fn state(settings: &Path, plan: &InstallPlan) -> HooksState {
     }
 }
 
+/// Undoes `first` (already written to `path`) when the second file failed, so a failure never leaves half the setup.
+fn rollback_on_error(path: &Path, mut first: Report, second: Result<Report, InstallError>) -> Result<Report, InstallError> {
+    match second {
+        Ok(r) => { first.merge(r); Ok(first) }
+        Err(e) => {
+            let undone = match &first.backup {
+                Some(b) => std::fs::copy(b, path).map(drop),
+                None if first.changed => std::fs::remove_file(path), // the file did not exist before
+                None => Ok(()),
+            };
+            if let Err(u) = undone { eprintln!("could not restore {}: {u}", path.display()); return Err(u.into()); }
+            Err(e)
+        }
+    }
+}
+
+fn save_config(cfg: &Config) -> Result<(), InstallError> {
+    config::save(cfg).map_err(|e| { eprintln!("could not save config: {e}"); e.into() })
+}
+
 /// Explicit user action. Remembers the approval so later launches may repair stale entries.
 pub fn install(settings: &Path, cfg: &mut Config) -> Result<Report, InstallError> {
     let p = plan(cfg);
+    let codex = codex_path();
+    // Parse both files before writing either.
+    installer::status(settings, &p)?;
+    if let Some(path) = &codex { installer::status_for(path, &p, Source::Codex)?; }
     let mut r = installer::install(settings, &p)?;
-    if let Some(path) = codex_path() { r.merge(installer::install_for(&path, &p, Source::Codex)?); }
+    if let Some(path) = &codex { r = rollback_on_error(settings, r, installer::install_for(path, &p, Source::Codex))?; }
     cfg.first_run_done = true;
-    let _ = config::save(cfg);
+    save_config(cfg)?;
     Ok(r)
 }
 
 pub fn uninstall(settings: &Path, cfg: &mut Config) -> Result<Report, InstallError> {
+    let p = plan(cfg);
+    let codex = codex_path();
+    installer::status(settings, &p)?;
+    if let Some(path) = &codex { installer::status_for(path, &p, Source::Codex)?; }
     let mut r = installer::uninstall(settings)?;
-    if let Some(path) = codex_path() { r.merge(installer::uninstall_for(&path, Source::Codex)?); }
+    if let Some(path) = &codex { r = rollback_on_error(settings, r, installer::uninstall_for(path, Source::Codex))?; }
     cfg.first_run_done = false;
-    let _ = config::save(cfg);
+    save_config(cfg)?;
     Ok(r)
 }
 
@@ -103,7 +131,9 @@ pub fn apply_and_save(path: &Path, cfg: &mut Config, s: &config::Settings, save:
     }
     cfg.apply(s);
     if let Err(e) = save(cfg) {
-        if tap_changed { let _ = change_statusline(path, cfg, before.statusline_tap); }
+        if tap_changed {
+            if let Err(u) = change_statusline(path, cfg, before.statusline_tap) { eprintln!("could not undo status line change: {u}"); }
+        }
         *cfg = before;
         return Err(format!("could not save settings: {e}"));
     }
@@ -296,5 +326,51 @@ mod tests {
         assert!(install(&p, &mut c).is_err());
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "{ not json");
         assert!(!c.first_run_done);
+    }
+
+    #[test] fn malformed_codex_hooks_fail_before_claude_settings_change() {
+        let _guard = ENV.lock().unwrap();
+        let p = tmp("codex-bad");
+        let original = r#"{"theme":"dark"}"#;
+        std::fs::write(&p, original).unwrap();
+        let home = p.parent().unwrap().join("codex");
+        std::fs::create_dir(&home).unwrap();
+        std::fs::write(home.join("hooks.json"), "{ not json").unwrap();
+        let mut c = cfg(T1);
+        assert!(install(&p, &mut c).is_err());
+        assert!(!c.first_run_done);
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), original);
+        assert_eq!(std::fs::read_to_string(home.join("hooks.json")).unwrap(), "{ not json");
+        assert!(uninstall(&p, &mut c).is_err());
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), original);
+    }
+
+    #[test] fn failed_second_write_restores_the_first_file() {
+        let _guard = ENV.lock().unwrap();
+        let p = tmp("codex-write");
+        let home = p.parent().unwrap().join("codex");
+        std::fs::create_dir(&home).unwrap();
+        let hooks = home.join("hooks.json");
+        std::fs::write(&hooks, "{}").unwrap();
+        // a directory squats on the temp file name, so the Codex write fails after the Claude one succeeded
+        std::fs::create_dir(home.join("hooks.json.claude-taskbar.tmp")).unwrap();
+        let mut c = cfg(T1);
+        let original = r#"{"theme":"dark"}"#;
+        std::fs::write(&p, original).unwrap();
+        assert!(install(&p, &mut c).is_err());
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), original);
+        assert_eq!(std::fs::read_to_string(&hooks).unwrap(), "{}");
+        // same for a Claude file that did not exist before
+        std::fs::remove_file(&p).unwrap();
+        assert!(install(&p, &mut c).is_err());
+        assert!(!p.exists());
+        // and for uninstall
+        std::fs::remove_dir(home.join("hooks.json.claude-taskbar.tmp")).unwrap();
+        std::fs::write(&p, original).unwrap();
+        install(&p, &mut c).unwrap();
+        let installed = std::fs::read(&p).unwrap();
+        std::fs::create_dir(home.join("hooks.json.claude-taskbar.tmp")).unwrap();
+        assert!(uninstall(&p, &mut c).is_err());
+        assert_eq!(std::fs::read(&p).unwrap(), installed);
     }
 }

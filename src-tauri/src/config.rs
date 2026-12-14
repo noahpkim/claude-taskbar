@@ -141,7 +141,9 @@ fn load_in(dir: &std::path::Path) -> Config {
             .and_then(|v| v["token"].as_str().map(str::to_owned))
             .filter(|t| valid_token(t));
         c.token = old.unwrap_or_else(random_hex32);
-        let _ = write_atomic(&dir.join("config.json"), &serde_json::to_vec_pretty(&c).unwrap_or_default());
+        if let Err(e) = write_atomic(&dir.join("config.json"), &serde_json::to_vec_pretty(&c).unwrap_or_default()) {
+            eprintln!("could not save generated token: {e}");
+        }
     }
     c
 }

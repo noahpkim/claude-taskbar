@@ -17,3 +17,18 @@ FunctionEnd
   Call SetHookDirectory
   SetOutPath "$INSTDIR"
 !macroend
+
+!macro NSIS_HOOK_PREUNINSTALL
+  ; Tauri also runs the uninstaller during updates. Keep the user's integrations then.
+  ${If} $UpdateMode <> 1
+    Push $R0
+    StrCpy $R0 "$OUTDIR"
+    SetOutPath "$INSTDIR"
+    ExecWait '"$SYSDIR\taskkill.exe" /IM claude-taskbar.exe /F'
+    ExecWait '"$INSTDIR\claude-taskbar.exe" --uninstall-statusline'
+    ExecWait '"$INSTDIR\claude-taskbar.exe" --uninstall-hooks'
+    SetOutPath "$R0"
+    Pop $R0
+    ClearErrors
+  ${EndIf}
+!macroend
