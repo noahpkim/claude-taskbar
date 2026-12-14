@@ -24,7 +24,7 @@ html, body { background: transparent; overflow: hidden; user-select: none; curso
 .bar b { display: block; height: 100%; border-radius: 2px; background: var(--meter-fill); transition: width 200ms; }
 .bar.claude b { background: var(--mk-claude); } .bar.codex b { background: var(--mk-cx); }
 .bar.warn b { background: var(--warn); } .bar.crit b { background: var(--crit); }
-.t { position: absolute; top: 0; width: 1px; height: 4px; background: var(--text); opacity: 0; text-decoration: none; }
+.t { position: absolute; top: -2px; width: 2px; height: 8px; border-radius: 1px; background: var(--text); opacity: 0; text-decoration: none; }
 .t.on { background: var(--warn); opacity: 1; } .use:hover .t { opacity: 1; } .t.crit { background: var(--crit); opacity: 1; }
 .rs { width: 44px; color: var(--text-2); }
 .use.na .num b { color: var(--text-2); }
