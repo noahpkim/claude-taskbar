@@ -57,6 +57,7 @@ def polish_sheet(tag):
 if len(sys.argv) > 2 and sys.argv[1] == "--sheet":
     polish_sheet(sys.argv[2]); sys.exit(0)
 
+CODEX = False  # True while building the Codex variant (slate body, mirrored cowlick)
 CUR = None  # accessory name while building overlay strips, else None
 
 class Cv:
@@ -109,7 +110,8 @@ def pip(t=6, b=17, eyes="open", la="down", ra="down", legs="stand", tuft="full",
     m.rect(6+dx, b, 17+dx, b, SHADE); m.rect(18+dx, t+2, 18+dx, b-1, SHADE); m.pix([(17, t+1)], SHADE, dx)
     m.pix([(16, b), (17, b), (18, b-1)], DEEP, dx)
     m.pix([(8, t), (9, t), (7, t+1), (8, t+1), (6, t+2)], HI, dx)
-    if tuft == "full": m.pix([(11, t-1), (12, t-2), (13, t-2), (13, t-3)], BODY, dx); m.pix([(12, t-1)], HI, dx)
+    if tuft == "full" and CODEX: m.pix([(12, t-1), (11, t-2), (10, t-2), (10, t-3)], BODY, dx); m.pix([(11, t-1)], HI, dx)   # Codex: the cowlick curls the other way
+    elif tuft == "full": m.pix([(11, t-1), (12, t-2), (13, t-2), (13, t-3)], BODY, dx); m.pix([(12, t-1)], HI, dx)
     elif tuft == "short": m.pix([(12, t-1), (13, t-1)], BODY, dx)
     elif tuft == "droop": m.pix([(12, t-1), (13, t-1), (14, t)], BODY, dx)
     for side, pose in (("L", la), ("R", ra)):
@@ -578,4 +580,62 @@ def sprint6_sheet(path):
         out.paste(im.resize((W * sc, Hh * sc), Image.NEAREST).convert("RGB"), (0, ti * Hh * sc))
     out.save(path)
 sprint6_sheet(os.path.join(OUT, "..", "sprint6.png"))
+
+# ======================= Sprint 7: Codex Pip (slate body, mirrored cowlick) =======================
+CX = os.path.join(OUT, "codex"); os.makedirs(CX, exist_ok=True)
+CODEX_PAL = ("#6A8BA9", "#506C88", "#9DB8D0", "#3B536B")                 # BODY, SHADE, HI, DEEP
+CODEX_OUT = ("#1F2C3A", "#4A6178")                                       # OUTL, OUTL_LIT: cool dark outline for the body only (overlays keep their own)
+CODEX_TINT = {1: ("#8B7BA8", "#6E5F8C", "#AD9CC8", "#55476E"), 2: ("#B0638F", "#8D4A72", "#CD88AE", "#6F3558"), 3: ("#C24D6E", "#9A3A56", "#DE7A97", "#772B42")}
+def _codex_build(cols):
+    global BODY, SHADE, HI, DEEP, OUTL, OUTL_LIT, CODEX
+    sv = (BODY, SHADE, HI, DEEP, OUTL, OUTL_LIT)
+    BODY, SHADE, HI, DEEP = (H(c) for c in cols); OUTL, OUTL_LIT = (H(c) for c in CODEX_OUT); CODEX = True
+    try: return build_S(), build_M()
+    finally: BODY, SHADE, HI, DEEP, OUTL, OUTL_LIT = sv; CODEX = False
+CXS = {}
+for n, cols in {0: CODEX_PAL, **CODEX_TINT}.items():
+    St, Mt = _codex_build(cols); CXS[n] = (St, Mt); pre = f"tint{n}-" if n else ""
+    for st_name, (fps, fr) in St.items():
+        if n and st_name == "stale": continue
+        strip(fr).save(os.path.join(CX, f"{pre}{st_name}.png"))
+    for st_name, (fps, fr) in Mt.items(): strip(fr).save(os.path.join(CX, f"{pre}mini-{st_name}.png"))
+meta = json.load(open(os.path.join(OUT, "states.json")))
+meta["codex"] = {"path": "codex/<state>.png, codex/mini-<state>.png, codex/tint<1-3>-<state>.png, codex/tint<1-3>-mini-<state>.png",
+                 "note": "same sizes, frame counts, fps and anchors as the Claude strips; accessory, pack, sign, sweat, pant, flame and reaction overlays are shared and layer unchanged",
+                 "body": list(CODEX_PAL), "tint": {str(k): v for k, v in CODEX_TINT.items()}}
+json.dump(meta, open(os.path.join(OUT, "states.json"), "w"), indent=1)
+
+def sprint7_sheet(path):
+    sc, pad = 4, 5
+    states = ["asleep", "thinking", "typing", "searching", "running", "needs-permission", "done", "error", "stale"]
+    minis = ["asleep", "working", "needs-permission", "done"]
+    # rows: Claude vs Codex plain, Codex + accessory/pack/sign, heat steps 1-3 (+sweat/pant) on Codex
+    rows = [("claude", 0, None, 0, None), ("codex", 0, None, 0, None), ("codex", 0, "bow", 2, None), ("codex", 1, "cap", 0, None), ("codex", 2, "crown", 0, None), ("codex", 3, "beanie", 3, None)]
+    W = (len(states) + len(minis)) * (24 + pad) + pad + 20; Hh = len(rows) * (24 + pad) + pad
+    out = Image.new("RGB", (W * sc, Hh * sc * 2))
+    for ti, bg in enumerate(("#232225", "#F3F3F3")):
+        im = Image.new("RGBA", (W, Hh), H(bg))
+        for r, (who, tn, acc, pk, _) in enumerate(rows):
+            y = pad + r * (24 + pad)
+            for ci, st in enumerate(states):
+                x = pad + ci * (24 + pad)
+                if who == "claude": b = base_S[st][1][0]
+                else:
+                    b = CXS[tn][0][st][1][0] if st != "stale" or tn == 0 else CXS[0][0][st][1][0]
+                im.alpha_composite(b, (x, y))
+                if pk and st != "stale": im.alpha_composite(_flat_pack(pk, st), (x, y))
+                if acc: im.alpha_composite(OVL[acc][0][st][1][0], (x, y))
+                if tn >= 2 and st != "stale": im.alpha_composite(OV["overlay-sweat"][1][1], (x, y))
+                if tn == 3 and st != "stale": im.alpha_composite(PANT[st][1][0], (x, y))
+                if r == 1 and st == "done": im.alpha_composite(SEEN["sign-done"][1][0], (x, y))
+            for ci, st in enumerate(minis):
+                x = pad + (len(states) + ci) * (24 + pad) + 5 + 8
+                b = base_M[st][1][0] if who == "claude" else CXS[tn][1][st][1][0]
+                im.alpha_composite(b, (x, y + 5))
+                if acc: im.alpha_composite(OVL[acc][1][st][1][0], (x, y + 5))
+        out.paste(im.resize((W * sc, Hh * sc), Image.NEAREST).convert("RGB"), (0, ti * Hh * sc))
+    out.save(path)
+def _flat_pack(n, st):
+    return Image.open(os.path.join(OUT, "ctx", f"pack{n}-{st}.png")).convert("RGBA").crop((0, 0, 24, 24))
+sprint7_sheet(os.path.join(OUT, "..", "sprint7.png"))
 polish_sheet("after")  # design/polish-after.png (polish-before.png was made with --sheet before)
