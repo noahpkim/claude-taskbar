@@ -200,11 +200,11 @@
  },
  "codex": {
   "path": "codex/<state>.png, codex/mini-<state>.png (drones), codex/tint<1-3>-<state>.png, codex/tint<1-3>-mini-<state>.png, codex/ctx/pack<1-3>-<state>.png",
-  "note": "Tinker robots and drones (make_robots_v2.py --concept A): same sizes, frame counts, fps and anchors as the Pip strips. tint1-3 = overheating (steam puffs, red cheek vents at 2+, red bulb at 3); no sweat/pant. ctx/pack = battery overlay left of the treads (stage 1 = 70-89% context, 2 = 90-97, 3 = 98+). Accessories are not drawn on robots.",
+  "note": "Bolt robots (make_robots_v3.py) and drones: same sizes, frame counts, fps and anchors as the Pip strips. tint1-3 = overheating (steam, red antenna at 3); no sweat/pant. ctx/pack = battery overlay left of the body (stage 1 = 70-89% context, 2 = 90-97, 3 = 98+). Accessories are not drawn on robots.",
   "body": [
-   "#5EA6CB",
-   "#3F7FA6",
-   "#A6DCF0",
+   "#D2DAE3",
+   "#9FADBD",
+   "#F4F7FA",
    "#0D1B27"
   ]
  }
