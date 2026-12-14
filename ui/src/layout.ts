@@ -31,7 +31,7 @@ export function order(sessions: SessionView[], prev: string[] = []): SessionView
 /** A lanes use 76/84 px, C rings 32/88, and D adds 24 px of padding around A. */
 export const RESET_CHIP = 52;
 export function meterWidth(style: MeterStyle, codex: boolean, reset: boolean): number {
-  return style === 'c' ? (codex ? 88 : 32) : (codex ? 84 : 76) + (style === 'd' ? 24 : 0) + (reset ? RESET_CHIP : 0);
+  return style === 'c' ? (codex ? 76 : 32) : (codex ? 84 : 76) + (style === 'd' ? 24 : 0) + (reset ? RESET_CHIP : 0);
 }
 const PAD = 12, GAP = 16, SLOT_GAP = 10, MORE = 28, BADGE = 24, SLOT_PAD = 8, MINI_GAP = 2;
 /** A single subagent always shows its own mini; the count badge is for two or more. */

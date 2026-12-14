@@ -15,7 +15,7 @@ html, body { background: transparent; overflow: hidden; user-select: none; curso
 .num i { font: 600 11px/1 var(--font); font-style: normal; color: var(--text-2); }
 .lanes { display: flex; flex-direction: column; gap: 4px; }
 .ln { display: flex; align-items: center; gap: 4px; }
-.use.c { gap: 4px; }
+.use.c { gap: 12px; }
 .bar { width: 32px; height: 4px; border-radius: 2px; background: var(--meter-track); position: relative; overflow: visible; }
 .bar b { display: block; height: 100%; border-radius: 2px; background: var(--meter-fill); transition: width 200ms; }
 .bar.claude b { background: var(--mk-claude); } .bar.codex b { background: var(--mk-cx); }
