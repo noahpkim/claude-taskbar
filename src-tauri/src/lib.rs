@@ -1,6 +1,7 @@
 pub mod app;
 pub mod window;
 pub mod focus;
+mod hotkey;
 pub mod theme;
 pub mod tray;
 pub mod hooks_ctl;

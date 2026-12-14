@@ -42,6 +42,8 @@ extern "system" {
     pub fn RegisterClassW(c: *const WndClass) -> u16;
     pub fn CreateWindowExW(ex: u32, c: *const u16, t: *const u16, st: u32, x: i32, y: i32, w: i32, h: i32, p: H, m: H, i: H, l: *const u8) -> H;
     pub fn DefWindowProcW(h: H, m: u32, w: usize, l: isize) -> isize;
+    pub fn RegisterHotKey(h: H, id: i32, modifiers: u32, key: u32) -> i32;
+    pub fn UnregisterHotKey(h: H, id: i32) -> i32;
     pub fn GetMessageW(m: *mut Msg, h: H, a: u32, b: u32) -> i32;
     pub fn TranslateMessage(m: *const Msg) -> i32;
     pub fn DispatchMessageW(m: *const Msg) -> isize;

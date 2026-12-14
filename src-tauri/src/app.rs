@@ -30,15 +30,33 @@ fn get_snapshot(s: State<Shared>) -> Option<Snapshot> { s.last.lock().unwrap().c
 fn set_strip_width(app: tauri::AppHandle, width: u32) { window::set_width(&app, width) }
 #[tauri::command]
 fn focus_session(s: State<Shared>, session_id: String) -> focus::FocusResult {
-    let mut w = s.core.windows.lock().unwrap().get(&session_id).cloned();
+    let w = session_window(&s, &session_id);
+    let r = focus::focus_session(w);
+    log(&format!("click {session_id}: window={w:?} -> {r:?}"));
+    r
+}
+
+fn session_window(s: &Shared, session_id: &str) -> Option<WindowRef> {
+    let mut w = s.core.windows.lock().unwrap().get(session_id).copied();
     // no recorded window (session predates the widget): find its agent process by working folder
     if w.is_none() {
         let cwd = s.last.lock().unwrap().as_ref().and_then(|snap| snap.sessions.iter().find(|x| x.id == session_id).map(|x| (x.cwd.clone(), x.source)));
-        w = cwd.and_then(|(c, source)| crate::hook_cli::find_window_for_session(&session_id, &c, source)).map(|(pid, hwnd)| crate::model::WindowRef { pid, hwnd: hwnd as i64 });
+        w = cwd.and_then(|(c, source)| crate::hook_cli::find_window_for_session(session_id, &c, source)).map(|(pid, hwnd)| WindowRef { pid, hwnd: hwnd as i64 });
     }
-    let r = focus::focus_session(w.clone());
-    log(&format!("click {session_id}: window={w:?} -> {r:?}"));
-    r
+    w
+}
+
+fn jump_to_session(s: &Shared) {
+    let id = s.last.lock().unwrap().as_ref()
+        .and_then(|snap| crate::hotkey::pick(&snap.sessions)).map(str::to_owned);
+    let Some(id) = id else { return };
+    let w = session_window(s, &id);
+    // A jump must never toggle the foreground terminal like a second click.
+    let fg = unsafe { crate::win32::GetForegroundWindow() };
+    if fg != 0 && w.is_some_and(|w| w.hwnd == fg as i64) { return; }
+    focus::foreground_changed(0); // forget the last click even if the widget has focus
+    let r = focus::focus_session(w);
+    log(&format!("Ctrl+Alt+J {id}: window={w:?} -> {r:?}"));
 }
 #[tauri::command]
 fn open_settings(app: tauri::AppHandle) { window::open_settings(&app) }
@@ -154,6 +172,8 @@ pub fn run() {
             crate::codex_usage::spawn(core.tx.clone(), core.codex_paths.clone());
             crate::usage::spawn(core.tx.clone(), core.activity.clone(), Arc::new(std::sync::atomic::AtomicBool::new(false)));
             app.manage(Shared { core, last });
+            let handle = app.handle().clone();
+            crate::hotkey::spawn(move || jump_to_session(&handle.state::<Shared>()));
             Ok(())
         })
         .run(tauri::generate_context!())
