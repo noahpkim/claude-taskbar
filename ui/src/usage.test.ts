@@ -112,9 +112,24 @@ describe('stats popover', () => {
     estCostUsd: 11.456, daily: [2_100_000, 3_400_000, 0, 1_200_000, 5_600_000, 4_300_000, 3_800_000], weekTokens: 20_400_000, weekEstCostUsd: 61.84,
     streakDays: 12, unpricedModels: [], priceTableVersion: 'x', computing: false, bySession: {},
   };
-  it('includes both Codex windows when available', () => {
-    expect(statsHtml(stats, snap.usage, codexUsage)).toMatch(/Codex.*5h 42%.*weekly 18%/);
-    expect(statsHtml(stats, snap.usage)).not.toContain('Codex');
+  it('pairs both plans with their own limits, reset times and meter markers', () => {
+    const window = (pct: number, hour: number) => ({ pct, precise: pct, resetsAtMs: new Date(2026, 11, 14, hour).getTime() });
+    const h = statsHtml(stats, { ...snap.usage, fiveHour: window(42, 9), sevenDay: window(18, 10) },
+      { ...codexUsage, fiveHour: window(78, 11), sevenDay: window(95, 15) });
+    expect(h).toMatch(/mk claude.*Claude.*5-hour.*42%.*resets Mon 9 am.*Weekly.*18%.*resets Mon 10 am/);
+    expect(h).toMatch(/mk codex.*GPT \(Codex\).*limit warn.*5-hour.*78%.*resets Mon 11 am.*limit crit.*Weekly.*95%.*resets Mon 3 pm.*Claude today/);
+    expect(h).not.toContain('updated');
+  });
+  it('explains the weekly tick in the popover and actual meter title', () => {
+    const legend = 'Bar = 5-hour use · tick = weekly use';
+    expect(statsHtml(stats, snap.usage)).toContain(legend);
+    expect(meterHtml(snap, 'a', false, now)).toContain(legend);
+  });
+  it('distinguishes missing, partial and stale observations', () => {
+    expect(statsHtml(stats, snap.usage, null)).toContain('No Codex usage yet');
+    const cx = { ...codexUsage, stale: true, ageMs: 720_000, sevenDay: null };
+    expect(statsHtml(stats, undefined, cx)).toMatch(/Usage unavailable.*GPT.*updated 12m ago.*42%.*Weekly.*N\/A/);
+    expect(statsHtml(stats, snap.usage, { ...cx, fiveHour: null })).toContain('No Codex usage yet');
   });
   it('renders today, seven day bars (today highlighted, titled), and the week totals', () => {
     const h = statsHtml(stats);
@@ -122,24 +137,13 @@ describe('stats popover', () => {
     expect(h).toContain('3.8M');
     expect(h).toContain('$11.46');
     expect(h).toContain('12-day streak');
-    expect(h.match(/<i class/g)).toHaveLength(7);
+    expect(h.match(/class="dy"/g)).toHaveLength(7);
     expect(h.match(/class="pk"/g)).toHaveLength(1);
     expect(h).toMatch(/class="pk"[^>]*title="Wed: 3\.8M tokens"/); // 9 Dec 2026 is a Wednesday
     expect(h).toMatch(/title="Fri: 3\.4M tokens"/);
     expect(h).toContain('20.4M tokens');
     expect(h).toContain('$61.84 est.');
     expect(h).not.toContain('Messages by hour');
-  });
-  it('shows the weekly limit row only when sevenDay is known, with the meter colour band', () => {
-    expect(statsHtml(stats)).not.toContain('of weekly limit');
-    const u = (pct: number) => ({ ...snap.usage, sevenDay: { pct, precise: pct, resetsAtMs: new Date(2026, 11, 14, 15).getTime() } });
-    const h = statsHtml(stats, u(78));
-    expect(h).toContain('78%');
-    expect(h).toContain('of weekly limit');
-    expect(h).toMatch(/resets Mon 3 pm/);
-    expect(h).toContain('class="bar warn"');
-    expect(statsHtml(stats, u(95))).toContain('class="bar crit"');
-    expect(statsHtml(stats, { ...snap.usage, sevenDay: null })).not.toContain('of weekly limit');
   });
   it('omits the streak when zero', () => {
     expect(statsHtml({ ...stats, streakDays: 0 })).not.toContain('streak');

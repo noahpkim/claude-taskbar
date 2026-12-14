@@ -11,7 +11,9 @@ export interface Meter {
   tip: string;
 }
 
-/** Meter colour band shared by the strip and the weekly row. */
+export const meterLegend = 'Bar = 5-hour use · tick = weekly use';
+
+/** Meter colour band shared by the strip and the stats popover. */
 export const level = (pct: number): '' | 'warn' | 'crit' => (pct >= 90 ? 'crit' : pct >= 70 ? 'warn' : '');
 
 export function fmtDuration(ms: number): string {
@@ -103,6 +105,7 @@ export function meterModel(snap: Snapshot, now: number): MeterModel {
     cx && row('Codex 5h', cx.fiveHour, clock),
     cx && row('Codex 7d', cx.sevenDay, day),
     cx && cxStale && `Codex last updated ${fmtDuration(now - cx.observedAtMs)} ago`,
+    meterLegend,
   ].filter(Boolean).join('\n');
   return {
     lanes, big: driver?.pct ?? null, stale: driver === claude ? m.stale : cxStale,

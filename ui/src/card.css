@@ -15,24 +15,26 @@ html, body { background: transparent; overflow: hidden; user-select: none; curso
 .sub .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sub .s, .sub .e { color: var(--text-2); font-variant-numeric: tabular-nums; }
 .hint { margin-top: 10px; color: var(--text-3); font-size: 11px; }
-#card.stats { width: 300px; }
-.big { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0 12px; }
-.big b { display: block; font: 600 20px var(--font-text); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-.big span { color: var(--text-2); font-size: 11px; }
-.sep { margin: 10px 0 8px; border-top: 1px solid var(--card-edge); }
-.wk { margin: 6px 0 2px; }
-.wkr { display: flex; align-items: baseline; gap: 6px; margin-bottom: 4px; }
-.wkr .v { font: 600 15px var(--font-text); font-variant-numeric: tabular-nums; }
-.v.warn { color: var(--warn); } .v.crit { color: var(--crit); }
-.bar { height: 3px; border-radius: 2px; background: var(--track); overflow: hidden; }
-.bar b { display: block; height: 100%; background: var(--text); }
-.bar.warn b { background: var(--warn); } .bar.crit b { background: var(--crit); }
-.days { display: flex; gap: 6px; margin-top: 8px; }
-.dy { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; height: 52px; }
+#card.stats { width: 300px; max-height: 100vh; overflow-y: auto; font-variant-numeric: tabular-nums; }
+.stats section + section { margin-top: 8px; }
+.mk { width: 4px; height: 4px; background: var(--mk-cx); }
+.mk.claude { border-radius: 50%; background: var(--mk-claude); }
+.limit { display: grid; grid-template-columns: 44px 36px 1fr auto; gap: 8px; align-items: center; font-size: 12px; line-height: 20px; color: var(--text-2); }
+.limit b { color: var(--text); font-size: 14px; font-weight: 600; text-align: right; }
+.limit span:last-child { width: 120px; text-align: right; }
+.bar { height: 4px; border-radius: 2px; background: var(--meter-track); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--meter-fill); }
+.warn b { color: var(--warn); } .crit b { color: var(--crit); }
+.warn i { background: var(--warn); } .crit i { background: var(--crit); }
+.legend { margin: 8px 0; padding-bottom: 8px; border-bottom: 1px solid var(--card-edge); }
+.big, .ft { display: flex; justify-content: space-between; gap: 4px; margin-top: 4px; color: var(--text-2); font-size: 12px; }
+.big b { margin-right: 4px; color: var(--text); font-weight: 600; }
+.days { display: flex; gap: 8px; margin-top: 8px; }
+.dy { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; height: 36px; }
 .dy i { display: block; width: 100%; background: var(--track); border-radius: 1px; }
 .dy i.pk { background: var(--text); }
-.dy span { color: var(--text-3); font-size: 10px; line-height: 10px; }
-.ft { margin-top: 10px; display: flex; justify-content: space-between; color: var(--text-2); font-size: 12px; }
+.dy span { color: var(--text-2); font-size: 11px; line-height: 12px; }
+.stats .hint { overflow-wrap: anywhere; }
 #card.in { animation: fade-in 120ms ease-out; }
 @keyframes fade-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { #card.in { animation: none; } }
