@@ -46,8 +46,13 @@ const CODEX_EVENTS: [&str; 8] = ["SessionStart", "UserPromptSubmit", "PreToolUse
 
 fn desired(event: &str, plan: &InstallPlan, source: Source) -> (Option<&'static str>, Value) {
     if source == Source::Codex || event == "SessionStart" {
-        let extra = if source == Source::Codex { " --codex" } else { "" };
-        let cmd = format!("\"{}\" --hook{extra}", plan.exe.display());
+        let exe = plan.exe.display().to_string();
+        let cmd = match source {
+            // Codex runs hooks through PowerShell, where `"<path>" --args` is a parse error
+            Source::Codex if exe.contains(' ') => format!("& \"{exe}\" --hook --codex"),
+            Source::Codex => format!("{exe} --hook --codex"),
+            Source::Claude => format!("\"{exe}\" --hook"),
+        };
         return (None, json!({ "type": "command", "command": cmd, "timeout": 2 }));
     }
     let matcher = HTTP_EVENTS.iter().find(|e| e.0 == event).and_then(|e| e.1.then_some("*"));
@@ -71,10 +76,10 @@ fn is_ours(h: &Value, source: Source) -> bool {
             !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) && tail_ok
         }),
         Some("command") => h.get("command").and_then(Value::as_str).is_some_and(|c| {
-            // `"<path>\claude-taskbar.exe" --hook`; underscores tolerated so cargo's test binaries count too
+            // `"<path>\claude-taskbar.exe" --hook`, unquoted or `& "<path>"` for Codex; underscores tolerated so cargo's test binaries count too
             let cmd = c.trim_end();
             let Some(exe) = cmd.strip_suffix(" --hook").or_else(|| cmd.strip_suffix(" --hook --codex")) else { return false };
-            let file = exe.trim_matches('"').rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase().replace('_', "-");
+            let file = exe.trim_start_matches("& ").trim_matches('"').rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase().replace('_', "-");
             file == "claude-taskbar.exe" || file.strip_prefix("claude-taskbar-").and_then(|s| s.strip_suffix(".exe"))
                 .is_some_and(|hash| hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
         }),
@@ -405,6 +410,15 @@ pub(crate) fn status_for(settings: &Path, plan: &InstallPlan, source: Source) ->
 
 #[cfg(test)]
 mod tests {
+    #[test] fn codex_hook_command_parses_in_powershell_and_old_form_is_still_ours() {
+        let plan = |exe: &str| InstallPlan { port: 1, token: "t".into(), exe: exe.into() };
+        let cmd = |exe: &str| desired("Stop", &plan(exe), Source::Codex).1["command"].as_str().unwrap().to_owned();
+        assert_eq!(cmd(r"C:\apps\claude-taskbar.exe"), r"C:\apps\claude-taskbar.exe --hook --codex");
+        assert_eq!(cmd(r"C:\My Apps\claude-taskbar.exe"), r#"& "C:\My Apps\claude-taskbar.exe" --hook --codex"#);
+        for c in [cmd(r"C:\apps\claude-taskbar.exe"), cmd(r"C:\My Apps\claude-taskbar.exe"), r#""C:\old\claude-taskbar.exe" --hook --codex"#.into()] {
+            assert!(is_ours(&json!({"type": "command", "command": c}), Source::Codex), "{c}");
+        }
+    }
     use super::*;
 
     #[test]

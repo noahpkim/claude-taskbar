@@ -272,7 +272,7 @@ mod tests {
         let installed = read();
         let hooks = installed["hooks"].as_object().unwrap();
         assert_eq!(hooks.len(), 8);
-        let cmd = format!("\"{}\" --hook --codex", plan(&c).exe.display());
+        let cmd = format!("{} --hook --codex", plan(&c).exe.display());
         for event in ["SessionStart","UserPromptSubmit","PreToolUse","PermissionRequest","PostToolUse","Stop","Interrupt","SessionEnd"] {
             assert_eq!(hooks[event].as_array().unwrap().last().unwrap(),
                 &json!({"hooks":[{"type":"command","command":cmd,"timeout":2}]}));
