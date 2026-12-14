@@ -1,4 +1,4 @@
-"""Robot (Codex session) and drone (subagent) sprites. Run: py -I make_robots.py   (AFTER make_sprites.py, which still writes the old blue Pips to sprites/codex/)
+"""Robot (Codex session) and drone (subagent) sprites. SUPERSEDED: do not run (it overwrites sprites/codex/ with v1 art); kept for STATES/MINIS, which make_robots_v2.py parses.
 Overwrites sprites/codex/* with the SAME names, sizes and frame counts: <state>.png (24x24 frames), mini-<state>.png (14x14), tint<1-3>-* (heat: steam).
 Also writes sprites/codex/ctx/pack<1-3>-<state>.png (battery overlay, 24x24) and design/sprint8-robots.png (contact sheet)."""
 import json, os

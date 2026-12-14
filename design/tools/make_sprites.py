@@ -176,11 +176,11 @@ CYAN, CYAN_D, CYAN_H = H("#2BA3C6"), H("#1C7590"), H("#6CCBE3")   # never red: r
 WHITE, WHITE_S = H("#F7F7FA"), H("#C9CDD9")
 EAR, EAR_D = H("#D4D6DE"), H("#9EA2B0")
 PACK, PACK_D, PACK_H = H("#5E8F6A"), H("#3F6B4B"), H("#8DBF98")
-NOOUT = {"glasses"}         # the frame is its own outline
-BEHIND_ARMS = {"bandana"}   # tails hang behind a raised arm
+NOOUT = {"glasses", "catears"}   # the frame / dark rim (o) is its own outline
+BEHIND_ARMS = {"bandana", "flower"}   # bandana tails and the flower's side petal go behind a raised arm
 PAL = {"b": BLUE, "B": BLUE_D, "j": BLUE_H, "n": HP, "N": HP_D, "m": HP_H, "K": HP_K, "k": SPEC, "g": SPEC_G,
        "p": PINK, "P": PINK_D, "q": PINK_H, "t": TEAL, "T": TEAL_D, "u": TEAL_H, "w": GLINT, "W": WHITE, "x": WHITE_S,
-       "s": SILVER, "S": SILVER_D, "G": GEM, "v": VIO, "V": VIO_D, "y": VIO_H, "c": CYAN, "C": CYAN_D, "h": CYAN_H, "e": EAR, "E": EAR_D}
+       "s": SILVER, "S": SILVER_D, "G": GEM, "v": VIO, "V": VIO_D, "y": VIO_H, "c": CYAN, "C": CYAN_D, "h": CYAN_H, "e": EAR, "E": EAR_D, "o": FRAME}
 # art: (first row relative to t, rows[, x of column 0]); main rows start at x=4 unless given, mini rows at x=1
 ART = {
  "cap": (-3, ["...........B......",
@@ -224,12 +224,14 @@ ART = {
                   "...WWW.WWWW.Wx..",
                   "..WWWWxWWWWxWx..",
                   "...SSSSSSSSSS..."]),
- "catears": (-2, ["...e........e...",
-                  "...ee......ee...",
-                  "..eqeE....eeqE.."]),
- "flower": (-2, ["...........j.j..",
-                 "..........jjwjb.",
-                 "...........b.B.."]),
+ "catears": (-2, ["..oo........oo..",      # dark rim so the ears read on the terracotta head; base line sits on head row t+1
+                  ".oepo......opeo.",
+                  ".oeppo....oppeo.",
+                  "..oooo....oooo.."]),
+ "flower": (-2, ["..WW..",                # white 4-petal bloom with a blue heart, right of the tuft
+                 "WWjbWx",
+                 "WxbBxx",
+                 "..Wx.."], 14),
  "bandana": (0, ["...hccWccccWcC..",
                  "cCcccWccccWcCC..",
                  "c..............."]),
@@ -264,11 +266,13 @@ ART_MINI = {
  "chefhat": (-2, ["...WW.WWx...",
                   "..WWWWWWWx..",
                   "...SSSSSS..."]),
- "catears": (-2, ["..e......e..",
-                  "..eq....qE.."]),
- "flower": (-2, ["........j...",
-                 ".......jwb..",
-                 "........B..."]),
+ "catears": (-2, ["..o......o..",
+                  ".opo....opo.",
+                  ".opeo..oepo.",
+                  "..ooo..ooo.."]),
+ "flower": (-2, [".......WW...",
+                 "......WbBx..",
+                 ".......Wx..."]),
  "bandana": (0, ["...hcWccC...",
                  ".CccccWcCC.."]),
 }
@@ -291,6 +295,7 @@ def _arm_cells(t, la, ra, dx):
 
 def acc_main(name, t, dx=0, la="down", ra="down", tuft="full", eyes="open", fx=()):
     c = Cv(24, 24)
+    if name.startswith("pack"): t = min(t, 10)   # asleep t is 11-12: keep the pack's outline on the floor row (22), not below the feet
     def R(x0, x1, y0, y1, col): c.rect(x0+dx, y0, x1+dx, y1, col)
     def P(pts, col): c.pix(pts, col, dx)
     if name in ART:
@@ -351,8 +356,8 @@ ICONS = {
  "partyhat":   ["............", ".....ww.....", ".....ww.....", ".....yv.....", "....yqvV....", "....yvqV....", "...yvvvqV...", "...yqvvvV...", "..yvvqvvvV..", "..VVVVVVVV..", "............", "............"],
  "propeller":  ["............", ".....KK.....", ".WWWWKKxxxx.", ".....KK.....", "...qppbbP...", "..qpppbbbP..", ".qppppbbbbP.", ".qppppbbbbP.", "............", "............", "............", "............"],
  "chefhat":    ["............", "....WWW.....", "..WWWWWWW...", ".WWWWWWWWWx.", ".WWWWxWWWWx.", "..WWWWWWWx..", "..xxxxxxxS..", "..xxxxxxxS..", "............", "............", "............", "............"],
- "catears":    ["............", "............", ".e........e.", ".ee......eE.", ".eqe....eqE.", ".eqqe..eqqE.", ".eeeeeeeeEE.", "............", "............", "............", "............", "............"],
- "flower":     ["............", ".....jj.....", "....jjjj....", "..j.jjjj.j..", ".jjj.ww.jjb.", ".jjj.ww.jbb.", "..j.jbbb.b..", "....jbbb....", ".....bb.....", "............", "............", "............"],
+ "catears":    ["............", "............", ".e........e.", ".ee......eE.", ".epe....epE.", ".eppe..eppE.", ".eeeeeeeeEE.", "............", "............", "............", "............", "............"],
+ "flower":     ["............", ".....WW.....", "....WWWx....", "..WW.WW.Wx..", ".WWWWjbWWWx.", ".WWWxbBxWxx.", "..Wx.Wx.xx..", "....Wxxx....", ".....xx.....", "............", "............", "............"],
  "bandana":     ["............", "............", "............", "....hcWccC..", "...hccccWcC.", "..ccWcccccC.", ".cCcccWccCC.", ".c.c........", "............", "............", "............", "............"],
 }
 def icon(name):
@@ -438,8 +443,9 @@ if not ACC_ONLY:
       strip(fr).save(os.path.join(OUT, f"{name}.png")); meta[name] = dict(size=list(fr[0].size), frames=len(fr), fps=fps)
   for name, (fps, fr) in M.items():
       strip(fr).save(os.path.join(OUT, f"mini-{name}.png")); meta["mini-" + name] = dict(size=[14, 14], frames=len(fr), fps=fps)
+  meta_codex = json.load(open(os.path.join(OUT, "states.json"))).get("codex")   # owned by make_robots_v2.py --write
   json.dump(meta, open(os.path.join(OUT, "states.json"), "w"), indent=1)
-  
+
   # sheet + preview (6x, dark and light taskbar colours)
   rows = [(n, strip(f)) for n, (_, f) in list(S.items()) + list(OV.items()) + [("mini-" + k, v) for k, v in M.items()]]
   W = max(r.width for _, r in rows); Hs = sum(r.height + 2 for _, r in rows)
@@ -695,7 +701,7 @@ def sprint6_sheet(path):
 sprint6_sheet(os.path.join(OUT, "..", "sprint6.png"))
 
 # ======================= Sprint 7: Codex Pip (slate body, mirrored cowlick) =======================
-CX = os.path.join(OUT, "codex"); os.makedirs(CX, exist_ok=True)
+# Codex Pip is built in memory only, for the sprint7.png history sheet; sprites/codex/ comes from make_robots_v2.py --concept A --write
 CODEX_PAL = ("#6A8BA9", "#506C88", "#9DB8D0", "#3B536B")                 # BODY, SHADE, HI, DEEP
 CODEX_OUT = ("#1F2C3A", "#4A6178")                                       # OUTL, OUTL_LIT: cool dark outline for the body only (overlays keep their own)
 CODEX_TINT = {1: ("#8B7BA8", "#6E5F8C", "#AD9CC8", "#55476E"), 2: ("#B0638F", "#8D4A72", "#CD88AE", "#6F3558"), 3: ("#C24D6E", "#9A3A56", "#DE7A97", "#772B42")}
@@ -707,16 +713,10 @@ def _codex_build(cols):
     finally: BODY, SHADE, HI, DEEP, OUTL, OUTL_LIT = sv; CODEX = False
 CXS = {}
 for n, cols in {0: CODEX_PAL, **CODEX_TINT}.items():
-    St, Mt = _codex_build(cols); CXS[n] = (St, Mt); pre = f"tint{n}-" if n else ""
-    for st_name, (fps, fr) in St.items():
-        if n and st_name == "stale": continue
-        strip(fr).save(os.path.join(CX, f"{pre}{st_name}.png"))
-    for st_name, (fps, fr) in Mt.items(): strip(fr).save(os.path.join(CX, f"{pre}mini-{st_name}.png"))
-meta = json.load(open(os.path.join(OUT, "states.json")))
-meta["codex"] = {"path": "codex/<state>.png, codex/mini-<state>.png, codex/tint<1-3>-<state>.png, codex/tint<1-3>-mini-<state>.png",
-                 "note": "same sizes, frame counts, fps and anchors as the Claude strips; accessory, pack, sign, sweat, pant, flame and reaction overlays are shared and layer unchanged",
-                 "body": list(CODEX_PAL), "tint": {str(k): v for k, v in CODEX_TINT.items()}}
-json.dump(meta, open(os.path.join(OUT, "states.json"), "w"), indent=1)
+    CXS[n] = _codex_build(cols)
+if meta_codex:   # the full run rewrote states.json: put back the robots' entry untouched
+    meta = json.load(open(os.path.join(OUT, "states.json"))); meta["codex"] = meta_codex
+    json.dump(meta, open(os.path.join(OUT, "states.json"), "w"), indent=1)
 
 def sprint7_sheet(path):
     sc, pad = 4, 5

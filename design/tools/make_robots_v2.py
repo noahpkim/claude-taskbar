@@ -313,23 +313,31 @@ def sheet(path):
 
 # ---------------- A full set: drones, battery overlay, files ----------------
 def drone(st, f, heat=0):
-    """14x14 orb with one cyan eye in a navy socket and a top rotor (wide/short blade alternates = spin)."""
+    """14x14 mini Tinker: rounded tin box with A's navy visor + two pill eyes, a hub light on a thin mast (A's bulb), and a
+    rotor blade above, kept apart from the body by a 1 px mast with clear air on both sides (wide/short blade = spin)."""
     c = Cv(14, 14)
-    dy = {"working": (0, 1), "asleep": (1, 1), "needs-permission": (0, 1), "done": (0, -1), "thinking": (0, 1, 0)}[st][f]
-    c.part([(x, y) for y in range(4, 12) for x in range(3, 11) if ((x - 6.5) / 4.1) ** 2 + ((y - 7.5) / 4.1) ** 2 <= 1])
-    c.put(c.paint, [(4, 5)], SPEC)
-    c.part([(6, 3), (7, 3)], flat=BODY["SHADE"])
-    if st == "asleep": c.part(rect(3, 2, 10, 2), flat=GREY["SHADE"])                       # rotor stopped
-    elif f % 2 == 0: c.part(rect(2, 2, 11, 2), flat=GREY["HI"])
-    else: c.part(rect(5, 2, 8, 2), flat=GREY["BODY"])
-    c.put(c.paint, rect(4, 6, 9, 8), NAVY)
-    if st == "asleep": c.put(c.paint, rect(5, 8, 8, 8), CYD)
-    elif st == "done": c.put(c.paint, [(5, 8), (6, 7), (7, 7), (8, 8)], CY); c.part([(12, 1)] if f == 0 else star(11, 2), flat=CYW)
-    elif st == "thinking": x = (4, 6, 8)[f]; c.put(c.paint, rect(x, 6, x + 1, 8), CY); c.put(c.paint, [(x, 6)], CYW)
+    dy = {"working": (0, 1), "asleep": (1, 1), "needs-permission": (0, 1), "done": (1, 0), "thinking": (0, 1, 0)}[st][f]
+    c.part(rows({5: (3, 10), **{y: (2, 11) for y in range(6, 10)}, 10: (3, 10)}))
+    c.part([(6, 11), (7, 11)], GREY)                                                           # lift jet
+    c.put(c.paint, [(3, 6), (4, 5)], SPEC)
+    c.put(c.paint, [(6, 3), (7, 3)], GREY["DEEP"])                                             # mast: not outlined, so air shows beside it
+    spin = st != "asleep"
+    c.part(rect(2, 1, 11, 1) if not spin or f % 2 == 0 else rect(4, 1, 9, 1), flat=GREY["HI"] if spin else GREY["SHADE"])
+    hub = {"needs-permission": (AMB, AMBD)[f % 2], "thinking": (CY, CYD)[f % 2], "asleep": CYD}.get(st, RED if heat >= 3 else CY)
+    c.put(c.paint, [(6, 1), (7, 1)], hub)
+    c.put(c.paint, rows({7: (3, 10), 8: (3, 10), 9: (4, 9)}), NAVY); c.put(c.paint, [(3, 7)], NAVY_HI)
+    def E(xs=(4, 8), col=CY, top=CYW):
+        for x in xs: c.put(c.paint, rect(x, 7, x + 1, 8), col); c.put(c.paint, [(x, 7)], top)
+    if st == "asleep": c.put(c.paint, [(4, 8), (5, 8), (8, 8), (9, 8)], CYD)
+    elif st == "done":
+        c.put(c.paint, [(3, 8), (4, 7), (5, 8), (8, 8), (9, 7), (10, 8)], CY)
+        c.part([(12, 3)] if f == 0 else star(12, 3), flat=CYW)
+    elif st == "thinking": E(((3, 7), (4, 8), (5, 9))[f])                                    # glances left, centre, right
     elif st == "needs-permission":
-        c.put(c.paint, rect(6, 6, 7, 8), AMB if f == 0 else H("#E0901A")); c.part([(12, 3), (12, 4), (12, 5), (12, 7)], flat=AMB)
-    else: c.put(c.paint, rect(6, 6, 7, 8), RED if heat >= 3 else CY); c.put(c.paint, [(6, 6)], CYW if heat < 3 else H("#FFC2B8"))
-    for k in range(heat): c.put(c.over, [(0 + k, 3 - ((f + k) % 2) - k)], SMOKE if k % 2 == 0 else SMOKE_D)
+        E(col=AMB if f == 0 else H("#E0901A"), top=H("#FFE6A8")); c.part([(13, 4), (13, 5), (13, 6), (13, 8)], flat=AMB)
+    elif heat >= 3: E(col=RED, top=H("#FFC2B8"))
+    else: E()
+    for k in range(heat): c.put(c.over, [(k, 5 - ((f + k) % 2) - k)], SMOKE if k % 2 == 0 else SMOKE_D)
     return c.render(dy)
 
 
