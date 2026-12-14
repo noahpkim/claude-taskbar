@@ -356,27 +356,40 @@ fn fmt_mins(ms: u64) -> String {
     if m >= 60 { format!("{}h {}m", m / 60, m % 60) } else { format!("{m} min") }
 }
 
-/// 80% warning and reset notice, once per 5-hour window. The reset notice only follows a window that warned.
-fn usage_alerts(st: &mut State, u: &UsageView, now: u64, fx: &mut Vec<Effect>) {
-    let Some(w) = u.five_hour else { return };
+fn reset_due(alert: UsageAlert, sample: Option<UsageWindow>, now: u64) -> bool {
+    let Some(end) = alert.resets_at_ms else { return false };
+    alert.warned && (now >= end || sample.is_some_and(|w| {
+        w.pct <= 5 && w.resets_at_ms.is_some_and(|next| next > end)
+    }))
+}
+
+fn usage_alerts(st: &mut State, source: Source, sample: Option<UsageWindow>, now: u64, fx: &mut Vec<Effect>) {
+    let (alert, provider) = match source {
+        Source::Claude => (&mut st.usage_alert, "Claude"),
+        Source::Codex => (&mut st.codex_alert, "GPT"),
+    };
     let mk = |kind, title: &str, body: String| Effect::Notify(Notify { kind, session_id: String::new(), title: title.into(), body,
         turn_ms: 0, subagent: false, toast: true, sounds: true, hwnd: None });
-    let (mut window, mut warned) = st.usage_alert.unwrap_or((w.resets_at_ms, false));
-    let new_window = match (window, w.resets_at_ms) { (Some(a), Some(b)) => a.abs_diff(b) > 10 * 60_000, (a, b) => a != b };
-    if new_window {
-        if warned { fx.push(mk(NotifyKind::UsageReset, "5-hour limit reset", "Your usage window is fresh again".into())); }
-        (window, warned) = (w.resets_at_ms, false);
+    if reset_due(*alert, sample, now) {
+        *alert = UsageAlert::default();
+        fx.push(mk(NotifyKind::UsageReset, &format!("{provider} 5-hour limit reset"), "You're back to 0%.".into()));
     }
-    if !warned && w.precise >= st.prefs.usage_warn_pct.clamp(50, 95) as f64 {
-        warned = true;
-        let tail = match (u.five_hour_full_at_ms, w.resets_at_ms) {
+    let Some(w) = sample else { return };
+    // Expired or replayed samples must never arm a reset, including on startup.
+    if let Some(end) = w.resets_at_ms {
+        if end <= now || alert.resets_at_ms.is_some_and(|last| end < last) { return; }
+        alert.resets_at_ms = Some(end);
+    }
+    if alert.warned || w.precise < st.prefs.usage_warn_pct.clamp(50, 95) as f64 { return; }
+    alert.warned = true;
+    if source == Source::Claude {
+        let tail = match (st.usage.five_hour_full_at_ms, w.resets_at_ms) {
             (Some(t), _) => format!("At this pace it fills in {}", fmt_mins(t.saturating_sub(now))),
             (None, Some(r)) => format!("Resets in {}", fmt_mins(r.saturating_sub(now))),
             _ => String::new(),
         };
         fx.push(mk(NotifyKind::UsageWarn, &format!("5-hour limit at {}%", w.pct), tail));
     }
-    st.usage_alert = Some((window, warned));
 }
 
 /// Earliest moment a hidden permission request becomes visible; the core loop wakes then.
@@ -432,7 +445,13 @@ fn gate(p: &Prefs, fx: Vec<Effect>) -> Vec<Effect> {
 fn reduce_input(state: &mut State, input: Input, now_ms: u64) -> Vec<Effect> {
     match input {
         Input::Hook(h) => hook(state, h, now_ms),
-        Input::Tick(f) => tick(state, f, now_ms),
+        Input::Tick(f) => {
+            let mut fx = tick(state, f, now_ms);
+            for source in [Source::Claude, Source::Codex] {
+                usage_alerts(state, source, None, now_ms, &mut fx);
+            }
+            fx
+        }
         Input::StatusLine(v) => {
             let mut changed = false;
             if let Some(s) = state.sessions.iter_mut().find(|s| s.source == Source::Claude && v["session_id"] == s.id) {
@@ -451,18 +470,23 @@ fn reduce_input(state: &mut State, input: Input, now_ms: u64) -> Vec<Effect> {
             }
             if changed { vec![Effect::Changed] } else { vec![] }
         }
-        Input::CodexUsageChanged(u) => { state.codex_usage = u; vec![Effect::Changed] }
+        Input::CodexUsageChanged(u) => {
+            state.codex_usage = u;
+            let mut fx = vec![Effect::Changed];
+            usage_alerts(state, Source::Codex, u.and_then(|v| v.five_hour), now_ms, &mut fx);
+            fx
+        }
         Input::UsageChanged(mut u) => {
             // The poller's private history can predate the last successful statusline sample.
             if u.status != UsageStatus::Ok && u.fetched_at_ms < state.usage.fetched_at_ms {
                 u = UsageView { status: UsageStatus::Stale, reason: u.reason, next_poll_at_ms: u.next_poll_at_ms, ..state.usage.clone() };
             }
             let mut fx = vec![Effect::Changed];
-            usage_alerts(state, &u, now_ms, &mut fx);
             let fresh = u.fetched_at_ms.is_some_and(|t| now_ms.saturating_sub(t) < SWEAT_FRESH_MS);
             let top = [u.five_hour, u.seven_day].into_iter().flatten().map(|w| w.precise).fold(0.0, f64::max);
             if !fresh || top < 80.0 { state.sweat = false; } else if top >= 85.0 { state.sweat = true; }
             state.usage = u;
+            usage_alerts(state, Source::Claude, state.usage.five_hour, now_ms, &mut fx);
             fx
         }
         Input::Prefs(p) => { state.prefs = Prefs { usage_warn_pct: p.usage_warn_pct.clamp(50, 95), ..p }; vec![Effect::Changed] }
@@ -1090,7 +1114,10 @@ mod tests {
         let w = notifies(&fx)[0];
         assert_eq!((w.title.as_str(), w.body.as_str(), w.hwnd, w.sounds), ("5-hour limit at 81%", "Resets in 4h 30m", None, true));
         assert!(n(&reduce(&mut st, Input::UsageChanged(mk(95.0, r1 + 1000)), 2_000_000)).is_empty(), "same window (resets_at jitter): no second warning");
-        assert_eq!(n(&reduce(&mut st, Input::UsageChanged(mk(3.0, r2)), 3_000_000)), [NotifyKind::UsageReset]);
+        let fx = reduce(&mut st, Input::UsageChanged(mk(3.0, r2)), 3_000_000);
+        assert_eq!(n(&fx), [NotifyKind::UsageReset]);
+        let reset = notifies(&fx)[0];
+        assert_eq!((reset.title.as_str(), reset.body.as_str(), reset.toast), ("Claude 5-hour limit reset", "You're back to 0%.", true));
         assert!(n(&reduce(&mut st, Input::UsageChanged(mk(4.0, r2)), 3_100_000)).is_empty());
         // a window that never warned resets silently
         assert!(n(&reduce(&mut st, Input::UsageChanged(mk(5.0, r2 + 5 * 3_600_000)), 4_000_000)).is_empty());
@@ -1099,6 +1126,45 @@ mod tests {
         let mut v = mk(85.0, r1);
         v.five_hour_full_at_ms = Some(25 * 60_000);
         assert_eq!(notifies(&reduce(&mut st, Input::UsageChanged(v), 0))[0].body, "At this pace it fills in 25 min");
+    }
+    #[test] fn reset_due_needs_expiry_or_low_usage_with_a_later_deadline() {
+        let alert = UsageAlert { resets_at_ms: Some(100), warned: true };
+        let sample = |pct: u8, end| Some(UsageWindow { pct, precise: pct as f64, resets_at_ms: end });
+        assert!(!reset_due(alert, sample(0, None), 99));
+        assert!(!reset_due(alert, sample(0, Some(100)), 99));
+        assert!(!reset_due(alert, sample(80, Some(200)), 99));
+        assert!(reset_due(alert, sample(5, Some(200)), 99));
+        assert!(reset_due(alert, None, 100));
+        assert!(!reset_due(UsageAlert { warned: false, ..alert }, None, 100));
+    }
+    #[test] fn codex_reset_requires_a_live_warned_window_and_fires_once() {
+        let mut st = State::default();
+        st.prefs.usage_warn_pct = 90;
+        let codex = |pct: u8, end| Input::CodexUsageChanged(Some(CodexUsage {
+            five_hour: Some(UsageWindow { pct, precise: pct as f64, resets_at_ms: Some(end) }),
+            seven_day: None, observed_at_ms: 1, age_ms: 0, stale: false,
+        }));
+        assert!(notifies(&reduce(&mut st, codex(100, 10), 11)).is_empty());
+        assert!(notifies(&tick_at(&mut st, 12, &[])).is_empty());
+        reduce(&mut st, codex(89, 20), 13);
+        assert!(notifies(&tick_at(&mut st, 20, &[])).is_empty());
+        assert!(notifies(&reduce(&mut st, codex(90, 30), 21)).is_empty());
+        let fx = tick_at(&mut st, 30, &[]);
+        let notices = notifies(&fx);
+        assert_eq!(notices.len(), 1);
+        let n = notices[0];
+        assert_eq!((n.kind, n.title.as_str(), n.body.as_str(), n.toast),
+            (NotifyKind::UsageReset, "GPT 5-hour limit reset", "You're back to 0%.", true));
+        assert!(notifies(&reduce(&mut st, codex(100, 30), 31)).is_empty());
+        assert!(notifies(&reduce(&mut st, codex(0, 40), 32)).is_empty());
+        assert!(notifies(&tick_at(&mut st, 40, &[])).is_empty());
+        st.prefs.toast_usage = false;
+        reduce(&mut st, codex(95, 50), 41);
+        let fx = reduce(&mut st, codex(0, 60), 49);
+        assert_eq!(notifies(&fx).iter().map(|n| (n.kind, n.toast, n.sounds)).collect::<Vec<_>>(),
+            [(NotifyKind::UsageReset, false, true)]);
+        reduce(&mut st, codex(95, 50), 49);
+        assert!(notifies(&tick_at(&mut st, 50, &[])).is_empty());
     }
     #[test] fn prefs_gate_toast_and_sound_per_kind_and_drop_silent_effects() {
         let kinds = |st: &mut State| {

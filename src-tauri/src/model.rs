@@ -211,6 +211,12 @@ pub struct CodexUsage {
     pub stale: bool,
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct UsageAlert {
+    pub resets_at_ms: Option<u64>,
+    pub warned: bool,
+}
+
 pub struct State {
     pub codex_usage: Option<CodexUsage>,
     pub sessions: Vec<Session>, pub usage: UsageView, pub sweat: bool, pub prefs: Prefs,
@@ -220,11 +226,11 @@ pub struct State {
     pub saved: Vec<SavedWindow>,
     /// (session_id, ended_at_ms): late events for these are ignored for a minute
     pub ended: Vec<(String, u64)>,
-    /// the 5-hour window being watched: (resets_at_ms, already warned at 80%)
-    pub usage_alert: Option<(Option<u64>, bool)>,
+    pub usage_alert: UsageAlert,
+    pub codex_alert: UsageAlert,
 }
 impl Default for State {
-    fn default() -> Self { State { codex_usage: None, sessions: vec![], usage: UsageView::default(), sweat: false, prefs: Prefs::default(), foreground: 0, saved: vec![], ended: vec![], usage_alert: None } }
+    fn default() -> Self { State { codex_usage: None, sessions: vec![], usage: UsageView::default(), sweat: false, prefs: Prefs::default(), foreground: 0, saved: vec![], ended: vec![], usage_alert: UsageAlert::default(), codex_alert: UsageAlert::default() } }
 }
 
 #[derive(Default, Clone, Debug)]
