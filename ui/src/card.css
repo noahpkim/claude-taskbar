@@ -22,8 +22,6 @@ html, body { background: transparent; overflow: hidden; user-select: none; curso
 .pv .bar { height: 4px; margin: 6px 0 4px; border-radius: 2px; background: var(--meter-track); overflow: hidden; }
 .pv .bar i { display: block; height: 100%; border-radius: 2px; background: var(--meter-fill); }
 .pv.p-claude .bar i { background: var(--mk-claude); } .pv.p-codex .bar i { background: var(--mk-cx); }
-.pv.warn .bar i { background: var(--warn); } .pv.crit .bar i { background: var(--crit); }
-.pv.warn > .hd b, .st .warn { color: var(--warn); } .pv.crit > .hd b, .st .crit { color: var(--crit); }
 .today { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--card-edge); }
 #card.in { animation: fade-in 120ms ease-out; }
 @keyframes fade-in { from { opacity: 0; } }
