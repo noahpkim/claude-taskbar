@@ -12,7 +12,7 @@ pub const USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
 const ACTIVE_MS: u64 = 2 * 60_000;
 const IDLE_MS: u64 = 15 * 60_000;
 const BACKOFF_BASE_MS: u64 = 60_000;
-const BACKOFF_MAX_MS: u64 = 30 * 60_000;
+const BACKOFF_MAX_MS: u64 = 15 * 60_000;
 
 // ---- credentials: only these two fields are ever deserialised; no Debug so they cannot be printed by accident ----
 #[derive(Deserialize, Default)]
@@ -87,8 +87,8 @@ pub fn parse_usage(body: &str, _now_ms: u64) -> Result<(Option<UsageWindow>, Opt
 // ---- view + schedule (pure) ----
 pub fn delay_ms(active: bool, failures: u32, retry_after_s: Option<u64>) -> u64 {
     if failures == 0 { return if active { ACTIVE_MS } else { IDLE_MS }; }
-    let backoff = (BACKOFF_BASE_MS << failures.min(10)).min(BACKOFF_MAX_MS);
-    backoff.max(retry_after_s.unwrap_or(0).saturating_mul(1000))
+    let backoff = (BACKOFF_BASE_MS << (failures - 1).min(10)).min(BACKOFF_MAX_MS);
+    backoff.max(retry_after_s.unwrap_or(0).min(3600) * 1000)
 }
 
 /// Folds one poll result into the view the UI sees. Success => ok; failure keeps an older good value as `stale`.
@@ -238,11 +238,22 @@ mod tests {
     #[test] fn schedule_and_backoff() {
         assert_eq!(delay_ms(true, 0, None), 120_000);
         assert_eq!(delay_ms(false, 0, None), 900_000);
-        assert_eq!(delay_ms(true, 1, None), 120_000);
-        assert_eq!(delay_ms(true, 2, None), 240_000);
-        assert_eq!(delay_ms(true, 20, None), 1_800_000);
-        assert_eq!(delay_ms(true, 1, Some(600)), 600_000, "Retry-After wins when larger");
-        assert_eq!(delay_ms(true, 3, Some(1)), 480_000);
+    }
+    #[test] fn backoff_first_failure_is_60s() {
+        assert_eq!(delay_ms(true, 1, None), 60_000);
+        assert_eq!(delay_ms(false, 1, None), 60_000);
+    }
+    #[test] fn backoff_doubles_then_caps_at_15_min() {
+        for (n, minutes) in [(2, 2), (3, 4), (4, 8), (5, 15), (u32::MAX, 15)] {
+            assert_eq!(delay_ms(true, n, None), minutes * M);
+        }
+    }
+    #[test] fn retry_after_larger_wins_and_is_clamped_to_1h() {
+        assert_eq!(delay_ms(true, 5, Some(1800)), 30 * M);
+        assert_eq!(delay_ms(true, 1, Some(u64::MAX)), 60 * M);
+    }
+    #[test] fn retry_after_smaller_than_backoff_is_ignored() {
+        assert_eq!(delay_ms(true, 3, Some(1)), 4 * M);
     }
     fn good() -> UsageView {
         next_view(&UsageView::default(), Ok(parse_usage(BODY, 0).unwrap()), 1_000, 240_000)

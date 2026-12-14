@@ -75,7 +75,7 @@ fn expired_missing_and_unreachable_never_panic_and_say_unavailable() {
     assert_eq!(v.reason, Some(UsageReason::NoToken));
     let (v, d) = poll("http://127.0.0.1:1/x", &creds(NOW + 3_600_000), &UsageView::default(), NOW, &mut f, false);
     assert_eq!((v.status, v.reason), (UsageStatus::Unavailable, Some(UsageReason::Network)));
-    assert_eq!((f, d), (3, 480_000), "consecutive failures back off");
+    assert_eq!((f, d), (3, 240_000), "consecutive failures back off");
 }
 
 /// Real endpoint with the real credentials. Prints percentages only. Run: cargo test --test usage live -- --ignored --nocapture

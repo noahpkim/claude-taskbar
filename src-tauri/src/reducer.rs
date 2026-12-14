@@ -495,9 +495,11 @@ fn apply_burn(views: &mut [SessionView], sessions: &[Session]) {
 pub fn snapshot(state: &State, now_ms: u64, env: &SnapshotEnv) -> Snapshot {
     let mut sessions: Vec<SessionView> = state.sessions.iter().map(session_view).collect();
     apply_burn(&mut sessions, &state.sessions);
+    let mut usage = state.usage.clone();
+    usage.age_ms = usage.fetched_at_ms.map(|t| now_ms.saturating_sub(t));
     Snapshot { v: 1, seq: 0, sessions,
         codex_usage: state.codex_usage.map(|u| u.at(now_ms)),
-        usage: state.usage.clone(), sweat: state.sweat, sounds: state.prefs.sounds_permission || state.prefs.sounds_done, theme: env.theme,
+        usage, sweat: state.sweat, sounds: state.prefs.sounds_permission || state.prefs.sounds_done, theme: env.theme,
         visible: env.visible, budget_px: env.budget_px, dpr: env.dpr, dock: env.dock }
 }
 
@@ -525,6 +527,20 @@ mod tests {
         let mut st = started();
         ev(&mut st, json!({"hook_event_name":"PreToolUse","session_id":"s1","tool_name":"Bash","cwd":"C:\\p\\api-server\\ui"}), 5);
         assert_eq!((sess(&st, "s1").project.as_str(), sess(&st, "s1").cwd.as_str()), ("api-server", "C:\\p\\api-server\\ui"));
+    }
+    #[test]
+    fn codex_permission_request_sets_needs_permission_like_claude() {
+        let request = |source: &str| {
+            let mut st = State::default();
+            let fx = evp(&mut st, json!({"source":source,"session_id":"s1","hook_event_name":"PermissionRequest",
+                "tool_name":"Bash","tool_input":{"command":"cargo test"}}), 1_000);
+            let view = session_view(&st.sessions[0]);
+            assert_eq!(view.state, NeedsPermission);
+            assert_eq!(view.waiting_since_ms, Some(1_000));
+            assert_eq!(notifies(&fx).iter().map(|n| n.kind).collect::<Vec<_>>(), [NotifyKind::Permission]);
+            view.pending.unwrap()
+        };
+        assert_eq!(request("codex"), request("claude"));
     }
     #[test]
     fn codex_tools_permissions_reactions_and_turn_end() {
@@ -974,6 +990,14 @@ mod tests {
         assert_eq!(sess(&st, "s1").own, Stale);
         pre(&mut st, "Edit", "e", json!({}), 201_000);
         assert_eq!(sess(&st, "s1").own, Typing);
+    }
+    #[test] fn snapshot_usage_age_ms_from_fetched_at() {
+        let st = State { usage: usage(42.0, Some(100)), ..State::default() };
+        assert_eq!(snapshot(&st, 350, &SnapshotEnv::default()).usage.age_ms, Some(250));
+        assert_eq!(snapshot(&st, 99, &SnapshotEnv::default()).usage.age_ms, Some(0));
+    }
+    #[test] fn snapshot_usage_age_none_without_fetch() {
+        assert_eq!(snapshot(&State::default(), 350, &SnapshotEnv::default()).usage.age_ms, None);
     }
     fn usage(p5: f64, fetched: Option<u64>) -> UsageView {
         UsageView { status: UsageStatus::Ok, reason: None, fetched_at_ms: fetched,

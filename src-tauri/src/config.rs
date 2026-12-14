@@ -6,6 +6,10 @@ use std::path::PathBuf;
 #[serde(rename_all = "lowercase")]
 pub enum MeterStyle { #[default] A, C, D }
 
+fn meter_style_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<MeterStyle, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_default())
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Placement { #[default] Auto, Left, Right }
@@ -25,6 +29,7 @@ pub struct Config {
     /// project name -> accessory name
     pub accessories: std::collections::HashMap<String, String>,
     pub accessories_enabled: bool,
+    #[serde(deserialize_with = "meter_style_or_default")]
     pub meter_style: MeterStyle,
 }
 
@@ -118,6 +123,9 @@ pub fn load() -> Config { load_in(&dir()) }
 fn load_in(dir: &std::path::Path) -> Config {
     let raw = std::fs::read(dir.join("config.json")).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
     let mut c: Config = raw.clone().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
+    if raw.as_ref().is_some_and(|v| v.get("accessoriesEnabled").is_none()) {
+        c.accessories_enabled = !c.accessories.is_empty();
+    }
     // the old single Sounds switch becomes both sound flags
     if let Some(old) = raw.as_ref().and_then(|v| v["sounds"].as_bool()).filter(|_| raw.as_ref().is_some_and(|v| v.get("soundsPermission").is_none())) {
         c.sounds_permission = old; c.sounds_done = old;
@@ -137,6 +145,44 @@ fn load_in(dir: &std::path::Path) -> Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn load_json(json: &str) -> Config {
+        let dir = std::env::temp_dir().join(format!("ct-cfg-{}", random_hex32()));
+        write_atomic(&dir.join("config.json"), json.as_bytes()).unwrap();
+        let c = load_in(&dir);
+        std::fs::remove_dir_all(dir).unwrap();
+        c
+    }
+    #[test] fn legacy_config_with_accessories_enables_them() {
+        let c = load_json(r#"{"accessories":{"api":"headphones"}}"#);
+        assert!(c.settings(false).accessories_enabled);
+        assert_eq!(c.accessories["api"], "headphones");
+    }
+    #[test] fn legacy_config_without_accessories_stays_off() {
+        assert!(!load_json("{}").accessories_enabled);
+        assert!(!load_json(r#"{"accessories":{}}"#).accessories_enabled);
+        assert!(load_json(r#"{"accessoriesEnabled":true}"#).accessories_enabled);
+    }
+    #[test] fn explicit_accessories_enabled_false_wins_over_non_empty_map() {
+        let c = load_json(r#"{"accessoriesEnabled":false,"accessories":{"api":"headphones"}}"#);
+        assert!(!c.accessories_enabled);
+        assert_eq!(c.accessories["api"], "headphones");
+    }
+    #[test] fn meter_style_defaults_to_a_and_round_trips_c_and_d() {
+        let mut c = load_json("{}");
+        assert_eq!(c.meter_style, MeterStyle::A);
+        for (style, wire) in [(MeterStyle::C, "c"), (MeterStyle::D, "d")] {
+            c.apply(&Settings { meter_style: style, ..c.settings(false) });
+            let json = serde_json::to_value(&c).unwrap();
+            assert_eq!(json["meterStyle"], wire);
+            assert_eq!(load_json(&json.to_string()).settings(false).meter_style, style);
+        }
+    }
+    #[test] fn unknown_meter_style_falls_back_to_default() {
+        for bad in [r#""future""#, "null", "42"] {
+            let c = load_json(&format!(r#"{{"meterStyle":{bad},"port":1234}}"#));
+            assert_eq!((c.meter_style, c.port), (MeterStyle::A, 1234));
+        }
+    }
     #[test] fn placement_defaults_and_round_trips() {
         let mut c: Config = serde_json::from_str("{}").unwrap();
         assert_eq!((c.placement, &c.monitor), (Placement::Auto, &None));

@@ -12,6 +12,7 @@ pub struct CoreHandle {
     pub windows: Arc<Mutex<HashMap<String, WindowRef>>>,
     /// true while any session is working or waiting; the usage poller polls faster then
     pub activity: Arc<AtomicBool>,
+    pub codex_paths: Arc<Mutex<Vec<std::path::PathBuf>>>,
 }
 
 static FOREGROUND_TX: Mutex<Option<Sender<Input>>> = Mutex::new(None);
@@ -30,6 +31,8 @@ pub fn spawn(sink: Box<dyn Fn(Snapshot) + Send>, on_notify: Box<dyn Fn(Notify) +
     let (tx, rx) = channel::<Input>();
     let windows = Arc::new(Mutex::new(HashMap::new()));
     let activity = Arc::new(AtomicBool::new(false));
+    let codex_paths = Arc::new(Mutex::new(Vec::new()));
+    let paths = codex_paths.clone();
     let (win, act) = (windows.clone(), activity.clone());
     *FOREGROUND_TX.lock().unwrap() = Some(tx.clone());
 
@@ -83,6 +86,8 @@ pub fn spawn(sink: Box<dyn Fn(Snapshot) + Send>, on_notify: Box<dyn Fn(Notify) +
                 changed = false;
                 seq += 1;
                 *win.lock().unwrap() = st.sessions.iter().filter_map(|s| s.window.map(|w| (s.id.clone(), w))).collect();
+                *paths.lock().unwrap() = st.sessions.iter().filter(|s| s.source == Source::Codex)
+                    .filter_map(|s| s.transcript_path.as_deref().map(std::path::PathBuf::from)).collect();
                 act.store(st.sessions.iter().any(|s| !matches!(s.own, AgentState::Asleep | AgentState::Stale | AgentState::Done)), Ordering::Relaxed);
                 let e = env.lock().unwrap().clone();
                 let mut snap = reducer::snapshot(&st, now_ms(), &e);
@@ -93,5 +98,5 @@ pub fn spawn(sink: Box<dyn Fn(Snapshot) + Send>, on_notify: Box<dyn Fn(Notify) +
         }
     });
     let _ = tx.send(Input::Refresh); // first snapshot
-    CoreHandle { tx, windows, activity }
+    CoreHandle { tx, windows, activity, codex_paths }
 }

@@ -32,6 +32,22 @@ fn start() -> (u16, mpsc::Receiver<Snapshot>, core::CoreHandle) {
 }
 
 #[test]
+fn core_tracks_only_live_codex_transcripts() {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (port, rx, core) = start();
+    rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    for (source, event, count) in [("claude", "SessionStart", 0), ("codex", "PreToolUse", 1), ("codex", "SessionEnd", 0)] {
+        let body = serde_json::json!({"session_id":source, "source":source, "hook_event_name":event,
+            "transcript_path":format!("{source}.jsonl")});
+        assert!(http(port, &format!("POST /h/{TOKEN}"), &body.to_string()).starts_with("HTTP/1.1 200"));
+        rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        let paths = core.codex_paths.lock().unwrap();
+        assert_eq!(paths.len(), count);
+        if count == 1 { assert_eq!(paths[0], Path::new("codex.jsonl")); }
+    }
+}
+
+#[test]
 fn basic_fixture_drives_the_expected_state_sequence() {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let (port, rx, _h) = start();

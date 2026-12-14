@@ -1,9 +1,10 @@
-//! Local Codex rate limits. Only the latest rollout in the three newest day folders is read.
+//! Local Codex rate limits from live transcripts, falling back to the newest recent rollout.
 use crate::model::{CodexUsage, Input, UsageWindow};
 use serde_json::Value;
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 pub(crate) fn home() -> Option<PathBuf> {
@@ -32,6 +33,29 @@ fn newest(root: &Path) -> Option<(SystemTime, PathBuf)> {
         }).max()
 }
 
+fn live_sources(paths: &[PathBuf], root: &Path) -> impl Iterator<Item = PathBuf> {
+    let base = root.canonicalize().ok();
+    let mut live: Vec<_> = paths.iter().filter_map(|p| {
+        let base = base.as_ref()?;
+        // Reject unrelated hook paths before probing them, then check resolved links too.
+        if !p.starts_with(root) && !p.starts_with(base) { return None; }
+        let resolved = p.canonicalize().ok()?;
+        if !resolved.starts_with(base) { return None; }
+        let meta = resolved.metadata().ok()?;
+        if !meta.is_file() { return None; }
+        Some((meta.modified().ok()?, resolved))
+    }).collect();
+    live.sort_unstable();
+    live.into_iter().rev().map(|(_, path)| path)
+}
+
+fn pick_source(paths: &[PathBuf], root: &Path) -> Option<PathBuf> {
+    live_sources(paths, root).next().or_else(|| {
+        let path = newest(root)?.1.canonicalize().ok()?;
+        path.starts_with(root.canonicalize().ok()?).then_some(path)
+    })
+}
+
 fn window(v: &Value, minutes: u64) -> Option<UsageWindow> {
     if v["window_minutes"].as_u64()? != minutes { return None; }
     let precise = v["used_percent"].as_f64()?.clamp(0.0, 100.0);
@@ -41,6 +65,8 @@ fn window(v: &Value, minutes: u64) -> Option<UsageWindow> {
 
 impl CodexUsage {
     pub fn at(mut self, now: u64) -> Self {
+        self.age_ms = now.saturating_sub(self.observed_at_ms);
+        self.stale = self.age_ms > 600_000;
         for w in [&mut self.five_hour, &mut self.seven_day].into_iter().flatten() {
             if w.resets_at_ms.is_some_and(|t| t <= now) { w.pct = 0; w.precise = 0.0; }
         }
@@ -87,21 +113,30 @@ fn latest(mut file: File) -> io::Result<Option<CodexUsage>> {
     Ok(parse(&line))
 }
 
-pub fn spawn(tx: std::sync::mpsc::Sender<Input>) {
+fn read_usage(paths: &[PathBuf], root: &Path) -> io::Result<Option<CodexUsage>> {
+    let Some(path) = pick_source(paths, root) else { return Ok(None) };
+    let result = File::open(&path).and_then(latest);
+    if paths.is_empty() || matches!(result, Ok(Some(_))) { return result; }
+    if paths.len() > 1 {
+        for other in live_sources(paths, root).filter(|p| *p != path) {
+            if let Ok(Some(usage)) = File::open(other).and_then(latest) { return Ok(Some(usage)); }
+        }
+    }
+    match pick_source(&[], root) {
+        Some(fallback) if fallback != path => File::open(fallback).and_then(latest),
+        _ => result,
+    }
+}
+
+pub fn spawn(tx: std::sync::mpsc::Sender<Input>, paths: Arc<Mutex<Vec<PathBuf>>>) {
     let Some(root) = home().map(|h| h.join("sessions")) else { return };
     std::thread::spawn(move || {
         let mut previous = None;
         loop {
-            let current = newest(&root);
-            if current != previous {
-                let result = match &current {
-                    Some((_, path)) => File::open(path).and_then(latest),
-                    None => Ok(None),
-                };
-                if let Ok(usage) = result {
-                    if tx.send(Input::CodexUsageChanged(usage)).is_err() { break; }
-                    previous = current;
-                }
+            let live = paths.lock().unwrap().clone();
+            if let Ok(usage) = read_usage(&live, &root) {
+                if usage != previous && tx.send(Input::CodexUsageChanged(usage)).is_err() { break; }
+                previous = usage;
             }
             std::thread::sleep(Duration::from_secs(60));
         }
@@ -111,6 +146,78 @@ pub fn spawn(tx: std::sync::mpsc::Sender<Input>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn with_rollout(check: impl FnOnce(&Path, PathBuf)) {
+        let dir = std::env::temp_dir().join(format!("ct-source-{}", crate::config::random_hex32()));
+        let root = dir.join("sessions");
+        let rollout = root.join("2026/01/01/rollout-test.jsonl");
+        fs::create_dir_all(rollout.parent().unwrap()).unwrap();
+        fs::write(&rollout, include_bytes!("../tests/fixtures/rollout-codex.jsonl")).unwrap();
+        check(&root, rollout.canonicalize().unwrap());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn transcript(root: &Path, name: &str, seconds: u64) -> PathBuf {
+        let path = root.join(name);
+        File::create(&path).unwrap().set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)).unwrap();
+        path
+    }
+
+    #[test] fn pick_source_prefers_session_transcript_over_newer_rollout() {
+        with_rollout(|root, _| {
+            let live = transcript(root, "live.jsonl", 100);
+            assert_eq!(pick_source(std::slice::from_ref(&live), root), Some(live.canonicalize().unwrap()));
+        });
+    }
+    #[test] fn pick_source_picks_most_recently_modified_of_several() {
+        with_rollout(|root, _| {
+            let live = transcript(root, "a.jsonl", 200);
+            let expected = live.canonicalize().unwrap();
+            assert_eq!(pick_source(&[live, transcript(root, "z.jsonl", 100)], root), Some(expected));
+        });
+    }
+    #[test] fn pick_source_falls_back_to_newest_rollout_when_no_session_path() {
+        with_rollout(|root, rollout| assert_eq!(pick_source(&[], root), Some(rollout)));
+    }
+    #[test] fn pick_source_ignores_missing_transcript_file() {
+        with_rollout(|root, rollout| assert_eq!(pick_source(&[root.join("missing")], root), Some(rollout)));
+    }
+    #[test] fn pick_source_rejects_path_outside_codex_home() {
+        with_rollout(|root, rollout| {
+            let outside = transcript(root, "../outside.jsonl", 100);
+            assert_eq!(pick_source(&[outside], root), Some(rollout));
+        });
+    }
+    #[test] fn empty_session_transcript_falls_back_to_rollout_limits() {
+        with_rollout(|root, _| {
+            let usage = read_usage(&[transcript(root, "empty.jsonl", 100)], root).unwrap().unwrap();
+            assert_eq!(usage.five_hour.unwrap().pct, 43);
+        });
+    }
+    #[test] fn empty_newest_session_tries_other_live_limits_before_rollout() {
+        with_rollout(|root, _| {
+            let older = root.join("older.jsonl");
+            fs::write(&older, include_str!("../tests/fixtures/rollout-codex.jsonl").lines().next().unwrap()).unwrap();
+            File::options().write(true).open(&older).unwrap().set_modified(SystemTime::UNIX_EPOCH).unwrap();
+            let usage = read_usage(&[older, transcript(root, "empty.jsonl", 100)], root).unwrap().unwrap();
+            assert_eq!(usage.five_hour.unwrap().pct, 1);
+        });
+    }
+
+    #[test]
+    fn codex_usage_at_sets_age_and_stale_after_10_min() {
+        let u = latest(File::open("tests/fixtures/rollout-codex.jsonl").unwrap()).unwrap().unwrap();
+        for age in [599_000, 600_000, 601_000] {
+            let view = u.at(u.observed_at_ms + age);
+            assert_eq!((view.age_ms, view.stale), (age, age > 600_000));
+        }
+    }
+
+    #[test]
+    fn codex_usage_age_never_underflows_on_future_observed_at() {
+        let u = latest(File::open("tests/fixtures/rollout-codex.jsonl").unwrap()).unwrap().unwrap();
+        assert_eq!(u.at(u.observed_at_ms - 1).age_ms, 0);
+    }
 
     #[test]
     fn recent_days_cross_year_boundary_and_reverse_read_crosses_blocks() {

@@ -141,7 +141,7 @@ pub fn run() {
 
             let tx2 = tx.clone();
             window::init(app.handle(), env, Box::new(move || { let _ = tx2.send(Input::Refresh); }));
-            crate::codex_usage::spawn(core.tx.clone());
+            crate::codex_usage::spawn(core.tx.clone(), core.codex_paths.clone());
             crate::usage::spawn(core.tx.clone(), core.activity.clone(), Arc::new(std::sync::atomic::AtomicBool::new(false)));
             app.manage(Shared { core, last });
             Ok(())
