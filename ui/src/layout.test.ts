@@ -38,8 +38,8 @@ it('keeps GPT drones and Claude minis in arrival order under a Claude Pip', () =
       'sprites/codex/mini-thinking.png', 'sprites/mini-working.png', 'sprites/codex/mini-done.png',
     ]);
   }
-  expect(card).toContain('>GPT · eng-11<');
-  expect(card).toContain('>GPT<');
+  expect(card).toContain('>Codex · eng-11<');
+  expect(card).toContain('>Codex<');
   expect(slotHtml(slot, { ...opts, foldMinis: true })).toContain('title="3 subagents"');
   expect(slotHtml(slot, { ...opts, heat: 1, codexHeat: 2 })).toContain('sprites/codex/tint2-mini-thinking.png');
 });
@@ -102,11 +102,20 @@ describe('layout', () => {
     const ss = ['a', 'b', 'c', 'd', 'e'].map(i => sess(i, 'typing')).concat(sess('f', 'needs-permission'));
     const L = buildLayout(withSessions(ss, 1000));
     expect(L.slots.map(s => s.id)).toEqual(['a', 'b', 'c', 'd', 'f']);
-    expect(L.more).toEqual({ count: 1, needsYou: false });
+    expect(L.more).toEqual({ count: 1, needsYou: 0 });
   });
   it('caps at 5 slots and folds the rest into +N (amber if hidden one needs you)', () => {
     const ss = ['a', 'b', 'c', 'd', 'e'].map(i => sess(i, 'typing')).concat(sess('f', 'stale'));
-    expect(buildLayout(withSessions(ss, 1000)).more).toEqual({ count: 1, needsYou: false });
+    expect(buildLayout(withSessions(ss, 1000)).more).toEqual({ count: 1, needsYou: 0 });
+  });
+  it.each([[130, 2, true], [160, 2, true], [220, 4, true], [440, 5, false]])('keeps waiting sessions ahead of the meter at %i px', (budget, visible, noMeter) => {
+    const ss = ['a', 'b', 'c', 'd', 'e', 'f'].map(i => sess(i, 'needs-permission'));
+    const L = buildLayout(withSessions(ss, budget));
+    expect(L.slots.length).toBeGreaterThanOrEqual(1);
+    expect(L.width).toBeLessThanOrEqual(budget);
+    expect(L.slots).toHaveLength(visible);
+    expect(L.hideMeter).toBe(noMeter);
+    expect(L.more).toEqual({ count: 6 - visible, needsYou: 6 - visible });
   });
   it('collapses c1..c4 in order as the budget shrinks', () => {
     const one = { id: 'x', type: 't', state: 'running' as AgentState, tool: null, startedAtMs: 0, label: null };
@@ -180,8 +189,15 @@ describe('shrink ladder', () => {
     expect(l.hideReset).toBe(compact);
   });
   it('counts the mini on the last Pip before switching to meter only', () => {
-    expect(buildLayout(withSessions([snap.sessions[0]], 152)).slots).toHaveLength(1);
-    expect(buildLayout(withSessions([snap.sessions[0]], 151)).meterOnly).toBe(true);
+    const busy = { ...snap.sessions[0], state: 'typing' as AgentState };
+    expect(buildLayout(withSessions([busy], 152)).slots).toHaveLength(1);
+    expect(buildLayout(withSessions([busy], 151)).meterOnly).toBe(true);
+  });
+  it('a lone waiting session outlives the meter', () => {
+    const l = buildLayout(withSessions([{ ...snap.sessions[0], state: 'needs-permission' }], 60));
+    expect(l).toMatchObject({ hideMeter: true, meterOnly: false });
+    expect(l.slots).toHaveLength(1);
+    expect(l.width).toBeLessThanOrEqual(60);
   });
 });
 

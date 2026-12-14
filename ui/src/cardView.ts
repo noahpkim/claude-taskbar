@@ -3,7 +3,7 @@ import type { AgentState, SessionView, Stats, SubagentView } from './contract';
 
 export type SessionSpend = Stats['bySession'][string];
 import { ACCESSORIES, accessoriesShown, sharedAccessory } from './layout';
-import { spritePx, miniSprite } from './render';
+import { spritePx, miniSprite, pipSprite } from './render';
 import { fmtDuration } from './usage';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -20,7 +20,7 @@ const TYPE_NAMES: Record<string, string> = { 'general-purpose': 'Agent', explore
 export function subagentName(a: Pick<SubagentView, 'type' | 'label'>): string {
   if (a.type.startsWith('gpt')) {
     const name = a.type.startsWith('gpt:') ? a.type.slice(4).trim() : '';
-    return name ? `GPT · ${name}` : 'GPT';
+    return name ? `Codex · ${name}` : 'Codex';
   }
   if (a.label?.trim()) return a.label.trim();
   const known = TYPE_NAMES[a.type.toLowerCase()];
@@ -39,6 +39,15 @@ export function flameIcon(s: SessionView, dpr: number): string {
 }
 
 export const SUB_ROWS = 4;
+
+/** "+N" list card: one clickable row per hidden session, the ones that need you first. */
+export function listHtml(sessions: SessionView[], dpr: number): string {
+  const rank = (s: SessionView) => (s.state === 'needs-permission' || s.childNeedsYou ? 0 : 1);
+  return [...sessions].sort((a, b) => rank(a) - rank(b)).map(s => {
+    const need = rank(s) === 0, label = s.state !== 'needs-permission' && s.childNeedsYou ? 'subagent needs you' : LABEL[s.state];
+    return `<button class="li" data-id="${esc(s.id)}">${pipSprite(s.state, 24, dpr, s.source)}<span class="project">${esc(s.project)}</span><span class="st${need ? ' need' : ''}">${label}</span></button>`;
+  }).join('');
+}
 
 export function cardHtml(s: SessionView, now: number, dpr: number, spend?: SessionSpend, all: SessionView[] = [s]): string {
   const { source } = s;

@@ -1,8 +1,9 @@
 // Card page: the hover card for a session, or the stats popover, depending on the last `card` request.
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import type { CardRequest, Snapshot, Stats } from './contract';
-import { cardHtml } from './cardView';
+import type { CardRequest, FocusResult, Snapshot, Stats } from './contract';
+import { cardHtml, listHtml } from './cardView';
+import { hiddenSessions } from './layout';
 import { recentCodex } from './usage';
 import { statsHtml } from './statsView';
 
@@ -33,10 +34,14 @@ function draw() {
     document.documentElement.classList.toggle('paused', !snap.visible);
   }
   root.classList.toggle('stats', req?.kind === 'stats');
+  root.classList.toggle('list', req?.kind === 'list');
   let html = '';
   if (req?.kind === 'stats') {
     refreshStats();
     if (stats) html = statsHtml(stats, snap?.usage, recentCodex(snap, Date.now())); // stale numbers beat an empty card; refreshed when they arrive
+  } else if (req?.kind === 'list') {
+    const ids = new Set(hiddenSessions());
+    html = listHtml(snap?.sessions.filter(s => ids.has(s.id)) ?? [], window.devicePixelRatio || 1);
   } else {
     const s = req?.kind === 'agent' && snap?.sessions.find(x => x.id === req!.sessionId);
     if (s) {
@@ -58,6 +63,13 @@ async function start() {
     req = e.payload; awaitingReady = true; statsAt = 0;
     if (kindChanged) { root.hidden = true; root.innerHTML = ''; } // nothing stale from the other kind
     draw();
+  });
+  root.addEventListener('click', async e => {
+    const li = (e.target as HTMLElement).closest<HTMLElement>('.li');
+    if (!li?.dataset.id) return;
+    const r = await invoke<FocusResult>('focus_session', { sessionId: li.dataset.id });
+    if (r.ok) void invoke('hide_card');
+    else li.querySelector('.st')!.textContent = "Couldn't find this terminal";
   });
   addEventListener('keydown', e => { if (e.key === 'Escape') void invoke('hide_card'); });
   snap = await invoke<Snapshot | null>('get_snapshot');

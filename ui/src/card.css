@@ -31,3 +31,7 @@ html, body { background: transparent; overflow: hidden; user-select: none; curso
 .codex { color: var(--cx); font-size: 11px; font-weight: 400; }
 .hd b { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .ai { flex: none; width: var(--px, 12px); height: var(--px, 12px); background: 0 0 / 100% 100% no-repeat; image-rendering: pixelated; }
+#card.list { max-height: 100vh; overflow-y: auto; padding: 6px; }
+.li { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 8px; border-radius: var(--r-1); cursor: pointer; font: 13px var(--font-text); color: var(--text); }
+.li:hover, .li:focus-visible { background: var(--hover); }
+.li .project { flex: 1; min-width: 0; white-space: nowrap; }

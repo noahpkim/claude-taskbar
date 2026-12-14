@@ -47,7 +47,7 @@ export function hooksHtml(h: HooksStatus, busy = false): string {
     : h.state === 'outdated' ? `<button id="install" class="pri"${dis}>Repair</button><button id="uninstall"${dis}>Uninstall</button>`
     : `<button id="install" class="pri"${dis}>Install</button>`;
   const detail = h.state === 'failed' && h.text ? `<div class="err" role="alert">${h.text.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!)}</div>` : '';
-  return `<section><h2>Claude Code hooks</h2><div class="card"><div class="r tall"><span class="stat ${STATUS_CLASS[h.state]}"><i></i>${STATUS_TEXT[h.state]}</span><span class="grow"></span>${buttons}</div>${detail}</div>
+  return `<section><h2>Hooks (Claude Code and Codex)</h2><div class="card"><div class="r tall"><span class="stat ${STATUS_CLASS[h.state]}"><i></i>${STATUS_TEXT[h.state]}</span><span class="grow"></span>${buttons}</div>${detail}</div>
     <p class="foot">Your settings file is backed up before any change.</p></section>`;
 }
 

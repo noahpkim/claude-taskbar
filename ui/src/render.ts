@@ -1,6 +1,6 @@
 // Snapshot -> DOM. Keyed patching so unchanged slots keep their CSS animation phase.
 import type { MeterStyle, Snapshot, SubagentView } from './contract';
-import { ACCESSORIES, buildLayout, folds, miniKind, publishAccessories, type Slot } from './layout';
+import { ACCESSORIES, buildLayout, folds, miniKind, publishAccessories, publishHidden, type Slot } from './layout';
 import { heatStep } from './heat';
 import { meterModel, recentCodex, type Lane } from './usage';
 import { activeReaction, waitLabel } from './reactions';
@@ -54,7 +54,9 @@ export function meterHtml(snap: Snapshot, style: string, hideReset: boolean, now
     const rings = m.lanes.map(ringHtml).join('');
     return `<div class="${cls}" title="${esc(m.tip)}">${rings}</div>`;
   }
-  const num = `<span class="num"><b>${m.big ?? '--'}</b>${m.big == null ? '' : '<i>%</i>'}</span>`;
+  // the big number belongs to the provider that drives it (Codex only when strictly higher)
+  const [cl, cx] = m.lanes, own = cx && cx.pct === m.big && cl.pct !== m.big ? 'cx' : 'claude';
+  const num = `<span class="num ${own}"><b>${m.big ?? '--'}</b>${m.big == null ? '' : '<i>%</i>'}</span>`;
   const chip = hideReset || !m.chip ? '' : `<span class="rs">${m.chip}</span>`;
   const lanes = m.lanes.map(laneHtml).join('');
   return `<div class="${cls}" title="${esc(m.tip)}">${num}<div class="lanes">${lanes}</div>${chip}</div>`;
@@ -80,16 +82,20 @@ export function mainSprite(s: Slot, acc: number | null, o: { dpr: number; heat: 
   return (o.react === 'tests' ? `<span class="hop" style="--px:${spritePx(24, dpr)}px;--k:${spritePx(24, dpr) / 24}">${body}</span>` : body) + fx + flame;
 }
 
+/** Session id -> time until which its slot shows the focus-failure caption. */
+export const focusFailed = new Map<string, number>();
+
 export function slotHtml(s: Slot, o: { foldMinis: boolean; dpr: number; heat: number; codexHeat: number; now: number; hideTimer: boolean; react: string | null; accOn: boolean; usagePct: number }) {
   const acc = s.id && o.accOn ? s.acc : null; // the empty placeholder wears nothing; none when the setting is off
   const wrap = (sprite: string) => `<span class="mw">${sprite}</span>`;
   const dot = s.childDot ? '<i class="dot"></i>' : '';
   const wait = o.hideTimer ? '' : waitLabel(s.waitingSinceMs, o.now);
+  const failed = s.id && o.now < (focusFailed.get(s.id) ?? 0) ? `<span class="wt fail">Couldn't find this terminal</span>` : '';
   const caption = s.caption ? `<span class="caption">${esc(s.caption)}</span>` : '';
   const minis = !s.miniCount ? '' : folds(s.miniCount, o.foldMinis)
     ? `<span class="badge" title="${s.miniCount} subagents">${wrap(pipSprite('mini-working', 14, o.dpr, s.source, o.heat))}${s.miniCount}</span>`
     : `<div class="minis">${s.minis.map(a => wrap(miniSprite(a, s.source, o.dpr, o.heat, o.codexHeat))).join('')}</div>`;
-  return `<div class="ag${s.chip ? ' need' : ''}" style="width:${s.width}px" data-id="${esc(s.id)}"${s.id ? '' : ' title="No sessions running"'}><div class="row1"><div class="pw">${mainSprite(s, acc, o)}${dot}</div>${minis}</div>${wait ? `<span class="wt">${wait}</span>` : caption}</div>`;
+  return `<div class="ag${s.chip ? ' need' : ''}" style="width:${s.width}px" data-id="${esc(s.id)}"${s.id ? '' : ' title="No sessions running"'}><div class="row1"><div class="pw">${mainSprite(s, acc, o)}${dot}</div>${minis}</div>${failed || (wait ? `<span class="wt">${wait}</span>` : caption)}</div>`;
 }
 
 const cache = new Map<string, { el: HTMLElement; html: string }>();
@@ -123,12 +129,14 @@ export function render(snap: Snapshot, root: HTMLElement, now = Date.now(), warn
   prevAcc = lay.accs;
   publishAccessories(lay.accs, accOn);
   prevOrder = lay.slots.map(s => s.id);
+  const shownIds = new Set(lay.slots.map(s => s.id));
+  publishHidden(snap.sessions.filter(s => !shownIds.has(s.id)).map(s => s.id));
   root.style.width = `${lay.width}px`;
   root.classList.toggle('paused', !snap.visible);
   const meterEl = root.querySelector<HTMLElement>('#meter')!, agents = root.querySelector<HTMLElement>('#agents')!;
   const codex = recentCodex(snap, now);
   const meters = [{ key: 'm', html: meterHtml(snap, style, lay.hideReset, now) }];
-  patch(meterEl, meters);
+  patch(meterEl, lay.hideMeter ? [] : meters);
   const heat = heatStep(snap.usage, warnPct), codexHeat = codex ? heatStep(codex, warnPct) : 0;
   const usagePct = Math.max(snap.usage.fiveHour?.pct ?? 0, snap.usage.sevenDay?.pct ?? 0);
   const o = { accOn, usagePct, codexHeat, foldMinis: lay.foldMinis, dpr, now, hideTimer: lay.hideTimer };
@@ -136,7 +144,7 @@ export function render(snap: Snapshot, root: HTMLElement, now = Date.now(), warn
   const react = (s: Slot) => { const k = activeReaction(seenReact, s.id, s.reaction, now); return k && !s.chip && !s.unseen ? k : null; };
   patch(agents, [
     ...lay.slots.map(s => ({ key: s.id || 'empty', html: slotHtml(s, { ...o, heat: s.source === 'codex' ? codexHeat : heat, react: react(s) }) })),
-    ...(lay.more ? [{ key: 'more', html: `<div class="more${lay.more.needsYou ? ' need' : ''}">+${lay.more.count}</div>` }] : []),
+    ...(lay.more ? [{ key: 'more', html: `<div class="more${lay.more.needsYou ? ' need' : ''}" data-n="${lay.more.count}" title="${lay.more.needsYou ? `${lay.more.needsYou} need you` : 'Show hidden sessions'}">+${lay.more.count}</div>` }] : []),
   ]);
   return lay.width;
 }

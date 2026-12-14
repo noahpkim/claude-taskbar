@@ -1,4 +1,4 @@
-// Pure HTML for the stats popover: Claude and GPT limits side by side, then one line of today's activity.
+// Pure HTML for the stats popover: Claude and Codex limits side by side, then one line of today's activity.
 import type { CodexUsage, Stats, UsageView, UsageWindow } from './contract';
 import { level } from './usage';
 
@@ -16,7 +16,7 @@ const clock = (ms: number) => {
 };
 
 function provider(kind: 'claude' | 'codex', u: UsageView | CodexUsage | null | undefined, stale = false) {
-  const name = `<span class="nm">${kind === 'claude' ? 'Claude' : 'GPT'}</span>`;
+  const name = `<span class="nm">${kind === 'claude' ? 'Claude' : 'Codex'}</span>`;
   const five = u?.fiveHour, week = u?.sevenDay;
   if (!five && !week) return `<section class="pv">${name}<div class="st">${kind === 'claude' ? 'Usage unavailable' : 'No Codex usage yet'}</div></section>`;
   const when = stale && u?.ageMs != null ? `updated ${Math.floor(u.ageMs / 60000)}m ago` : five?.resetsAtMs ? `resets ${clock(five.resetsAtMs)}` : '';
@@ -28,5 +28,5 @@ function provider(kind: 'claude' | 'codex', u: UsageView | CodexUsage | null | u
 export function statsHtml(s: Stats, usage?: UsageView, codex?: CodexUsage | null): string {
   const cost = `API-equivalent estimate, not your bill${s.unpricedModels.length ? `; excludes ${s.unpricedModels.join(', ').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;')}` : ''}`;
   return provider('claude', usage, usage?.status === 'stale') + provider('codex', codex, codex?.stale)
-    + `<div class="hd st today"><span>Today</span><span>${s.sessions} sessions · ${compact(s.tokens.total)} tokens · <span title="${cost}">$${s.estCostUsd.toFixed(2)}</span></span></div>`;
+    + `<div class="hd st today"><span>Claude today</span><span>${s.sessions} sessions · ${compact(s.tokens.total)} tokens · <span title="${cost}">$${s.estCostUsd.toFixed(2)} est.</span></span></div>`;
 }

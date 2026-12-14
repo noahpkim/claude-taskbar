@@ -138,7 +138,7 @@ describe('stats popover', () => {
       expect(claude).toMatch(/class="pv p-claude warn".*class="nm">Claude<\/span><b>78%<\/b>/);
       expect(claude).toContain('<div class="bar"><i style="width:78%"></i></div>');
       expect(claude).toMatch(/<span>resets 11:15 pm<\/span><span class="crit" title="Weekly limit resets [^"]+">week 95%<\/span>/);
-      expect(gpt).toMatch(/class="pv p-codex crit".*class="nm">GPT<\/span><b>91%<\/b>/);
+      expect(gpt).toMatch(/class="pv p-codex crit".*class="nm">Codex<\/span><b>91%<\/b>/);
       expect(gpt).toContain('<div class="bar"><i style="width:91%"></i></div>');
       expect(gpt).toContain(`<span>resets ${weekday} 1 am</span>`);
       expect(gpt).toMatch(/<span class="warn" title="Weekly limit resets [^"]+">week 72%<\/span>/);
@@ -149,16 +149,16 @@ describe('stats popover', () => {
   it('distinguishes missing, partial and stale observations', () => {
     const missing = statsHtml(stats, { ...snap.usage, status: 'unavailable', fiveHour: null, sevenDay: null }, null);
     expect(missing).toMatch(/Claude<\/span><div class="st">Usage unavailable<\/div>/);
-    expect(missing).toMatch(/GPT<\/span><div class="st">No Codex usage yet<\/div>/);
+    expect(missing).toMatch(/Codex<\/span><div class="st">No Codex usage yet<\/div>/);
     const cx = { ...codexUsage, stale: true, ageMs: 720_000, sevenDay: null };
     const [, gpt] = statsHtml(stats, snap.usage, cx).split('</section>');
-    expect(gpt).toMatch(/GPT<\/span><b>42%<\/b>.*<span>updated 12m ago<\/span>/);
+    expect(gpt).toMatch(/Codex<\/span><b>42%<\/b>.*<span>updated 12m ago<\/span>/);
     expect(gpt).not.toContain('week ');
   });
   it('renders one Today line with sessions, tokens and the estimated cost', () => {
     const h = statsHtml(stats);
     expect(h.split('</section>').slice(2)).toEqual([
-      '<div class="hd st today"><span>Today</span><span>7 sessions · 3.8M tokens · <span title="API-equivalent estimate, not your bill">$11.46</span></span></div>',
+      '<div class="hd st today"><span>Claude today</span><span>7 sessions · 3.8M tokens · <span title="API-equivalent estimate, not your bill">$11.46 est.</span></span></div>',
     ]);
   });
   it('lists unpriced models inside the cost title', () => {
@@ -231,7 +231,12 @@ describe('meter model', () => {
   });
   it.each(['a', 'd'])('unavailable in %s uses the same value slot as the percentage number', style => {
     const unavailable = { ...snap, codexUsage: null, usage: { ...snap.usage, status: 'unavailable', fiveHour: null, reason: 'network' } } as const;
-    expect(meterHtml(unavailable, style, false, now)).toContain('<span class="num"><b>--</b></span>');
-    expect(meterHtml(at(42), style, false, now)).toContain('<span class="num"><b>42</b><i>%</i></span>');
+    expect(meterHtml(unavailable, style, false, now)).toContain('<span class="num claude"><b>--</b></span>');
+    expect(meterHtml(at(42), style, false, now)).toContain('<span class="num claude"><b>42</b><i>%</i></span>');
   });
+});
+
+it('tints the big number with the provider that drives it', () => {
+  const cx = { ...snap.codexUsage!, observedAtMs: Date.now(), fiveHour: { pct: 99, precise: 99, resetsAtMs: null } };
+  expect(meterHtml({ ...snap, codexUsage: cx }, 'a', false, Date.now())).toContain('<span class="num cx"><b>99</b>');
 });

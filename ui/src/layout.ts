@@ -8,7 +8,7 @@ export const MAX_SLOTS = 5;
 export type MiniKind = 'asleep' | 'working' | 'thinking' | 'needs-permission' | 'done';
 export interface Slot { source: SessionView['source']; id: string; project: string; caption?: string; acc: number; ctx: number; bat: 0 | 1 | 2 | 3; hot: boolean; state: AgentState; chip: boolean; amber: boolean; minis: SubagentView[]; miniCount: number; childDot: boolean; sweat: boolean; unseen: boolean; waitingSinceMs: number | null; reaction: SessionView['reaction']; width: number }
 export interface Layout {
-  slots: Slot[]; more: { count: number; needsYou: boolean } | null;
+  slots: Slot[]; more: { count: number; needsYou: number } | null; hideMeter: boolean;
   showCodex: boolean; foldMinis: boolean; hideReset: boolean; hideTimer: boolean; meterOnly: boolean; width: number; accs: Map<string, number>;
 }
 
@@ -82,6 +82,15 @@ export function cardHeight(s: SessionView): number {
   return 62 + (s.tool || (need && s.pending) ? 22 : 0) + (rows ? 5 + 22 * rows : 0) + (need ? 22 : 0);
 }
 
+/** List card height: rows only, capped so a long list scrolls instead of outgrowing the screen. */
+export const LIST_ROWS = 8;
+export const listHeight = (n: number) => 24 + 28 * Math.min(n, LIST_ROWS);
+
+/** The strip publishes which sessions it folded into "+N" so the list card can show them. */
+const HIDDEN_KEY = 'hiddenSessions';
+export const publishHidden = (ids: string[]) => { try { localStorage.setItem(HIDDEN_KEY, JSON.stringify(ids)); } catch { /* storage unavailable: list stays empty */ } };
+export const hiddenSessions = (): string[] => { try { return JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? '[]'); } catch { return []; } };
+
 /** The strip owns accessory assignment and publishes it so the card window shows the same icon. */
 const ACC_KEY = 'projectAccessories';
 export const publishAccessories = (m: Map<string, number>, on = true) => { try { localStorage.setItem(ACC_KEY, JSON.stringify([...m])); localStorage.setItem(ACC_KEY + 'On', String(on)); } catch { /* storage unavailable: card falls back to its own assignment */ } };
@@ -108,34 +117,47 @@ export function buildLayout(snap: Snapshot, prev: string[] = [], prevAcc?: Map<s
   const { codex, reset } = meterWindows(snap, now);
   const lastMeterStep = 3;
   const meterW = (hideReset: boolean) => meterWidth(style, !!codex, !!reset && !hideReset);
+  const waiting = all.filter(s => s.amber).length;
+  const urg = (s: Slot) => (s.amber ? -1 : RANK[s.state]);
+  const priority = [...all].sort((a, b) => urg(a) - urg(b));
   let shown = Math.min(MAX_SLOTS, all.length);
   for (let step = 0; ; step++) {
     const foldMinis = step >= 2, hideReset = step >= 3;
     const showCodex = !!codex;
     if (step > lastMeterStep) shown--; // c4: fold lowest urgency into +N
-    // urgency only picks WHICH slots stay visible (needs-you never folds into +N); they keep their stable order
-    const urg = (s: Slot) => (s.amber ? -1 : RANK[s.state]);
-    const keep = new Set([...all.keys()].sort((i, j) => urg(all[i]) - urg(all[j]) || i - j).slice(0, Math.max(shown, 1)));
-    const vis = all.filter((_, i) => keep.has(i));
+    // Urgency chooses the visible sessions, but they keep their stable order.
+    const keep = priority.slice(0, shown);
+    const vis = all.filter(s => keep.includes(s));
     const slots: Slot[] = vis.map(s => ({ ...s, width: baseWidth(s, foldMinis) }));
     // c1: drop the whole caption row before folding minis. A wait timer owns that row.
     if (step === 0 && measureName && slots.every(s => s.id && s.project && !waitLabel(s.waitingSinceMs, now)
         && measureName(s.project) <= Math.max(58, s.width) - SLOT_PAD)) {
       for (const s of slots) { s.caption = s.project; s.width = Math.max(58, s.width); }
     }
-    const hidden = all.filter((_, i) => !keep.has(i));
-    const more = hidden.length ? { count: hidden.length, needsYou: hidden.some(s => s.amber) } : null;
-    const contentWidth = PAD + meterW(hideReset) + GAP + slots.reduce((w, s) => w + s.width, 0)
-      + SLOT_GAP * (slots.length - 1);
+    const more = shown < all.length ? { count: all.length - shown, needsYou: Math.max(0, waiting - shown) } : null;
+    const meterSpace = meterW(hideReset) + GAP;
+    const contentWidth = PAD + meterSpace + slots.reduce((w, s) => w + s.width, 0) + SLOT_GAP * (shown - 1);
     const width = contentWidth + (more ? SLOT_GAP + MORE : 0);
-    if (width <= snap.budgetPx) return { showCodex, slots, more, foldMinis, hideReset, hideTimer: hideReset, meterOnly: false, width, accs };
+    const layout = { showCodex, slots, more, foldMinis, hideReset, hideTimer: hideReset, meterOnly: false, hideMeter: false, width, accs };
+    if (width <= snap.budgetPx) return layout;
+    if (step >= lastMeterStep && shown <= waiting) {
+      // Drop the meter before folding a waiting session or losing its overflow button.
+      if (width - meterSpace <= snap.budgetPx) return { ...layout, hideMeter: true, width: width - meterSpace };
+      if (shown === 1) {
+        const bare = PAD + 24 + SLOT_PAD + (more ? SLOT_GAP + MORE : 0);
+        if (bare <= snap.budgetPx) {
+          return { ...layout, hideMeter: true, slots: [{ ...slots[0], minis: [], miniCount: 0, width: 24 + SLOT_PAD }], width: bare };
+        }
+        return { ...layout, hideMeter: true, slots: [], more: { count: all.length, needsYou: waiting }, width: Math.min(PAD + MORE, snap.budgetPx) };
+      }
+    }
     if (step >= lastMeterStep && slots.length === 1) {
       // Keep the last Pip until even dropping the overflow chip won't make room.
       if (contentWidth <= snap.budgetPx) {
-        return { showCodex, slots, more: null, foldMinis, hideReset, hideTimer: true, meterOnly: false, width: contentWidth, accs };
+        return { ...layout, more: null, width: contentWidth };
       }
       const full = PAD + meterW(false) <= snap.budgetPx;
-      return { showCodex, slots: [], more: null, foldMinis, hideReset: !full, hideTimer: true, meterOnly: true, width: full ? PAD + meterW(false) : Math.min(PAD + meterW(true), snap.budgetPx), accs };
+      return { ...layout, slots: [], more: null, hideReset: !full, meterOnly: true, width: full ? PAD + meterW(false) : Math.min(PAD + meterW(true), snap.budgetPx) };
     }
   }
 }
