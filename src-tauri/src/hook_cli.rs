@@ -310,6 +310,8 @@ fn capture(payload: &mut Value) {
 }
 
 pub fn run(codex: bool) {
+    // a Codex worker launched from a Claude session is already drawn as a drone under that session
+    if codex && std::env::var_os("CLAUDE_TASKBAR_QUIET").is_some() { return; }
     let ok = forward(codex).is_some();
     if !codex && !ok && std::env::var_os("CLAUDE_TASKBAR_DEBUG").is_some() { eprintln!("claude-taskbar --hook: not forwarded"); }
 }
