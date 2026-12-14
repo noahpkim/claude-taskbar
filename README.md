@@ -65,3 +65,7 @@ Use Node.js 24, stable Rust (MSVC) and Visual Studio Build Tools with C++ suppor
 - Windows Terminal tabs share a window. You may still need to select the right tab.
 - Codex usage only updates while Codex runs. The meter dims readings older than 10 minutes and drops them after five hours.
 - **Today** estimates cost at API rates. Your actual bill may differ.
+
+## License
+
+[MIT](LICENSE)
