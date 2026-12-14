@@ -50,17 +50,19 @@ fn handle(mut s: TcpStream, token: &str, tx: &Sender<Input>) {
         ("GET", "/health") => reply(&mut s, "200 OK", concat!("{\"ok\":true,\"version\":\"", env!("CARGO_PKG_VERSION"), "\"}")),
         // the token travels in the X-Taskbar-Token header (so it never shows in a hook error line);
         // `/h/<token>` is still accepted for older installs and the demo replay
-        ("POST", p) if p == "/h" || p.starts_with("/h/") => {
+        ("POST", p) if p == "/h" || p.starts_with("/h/") || p == "/statusline" => {
             let supplied = header_token.as_deref().or_else(|| p.strip_prefix("/h/"));
             if supplied != Some(token) { return reply(&mut s, "403 Forbidden", ""); }
-            let parsed = serde_json::from_slice(&body).ok().and_then(|v| Hook::parse(&v).ok());
-            match parsed {
-                None => reply(&mut s, "400 Bad Request", ""),
-                Some(h) => {
-                    if let Some(h) = h { let _ = tx.send(Input::Hook(h)); }
-                    reply(&mut s, "200 OK", ""); // never a decision: the widget only observes
-                }
+            let Ok(v @ serde_json::Value::Object(_)) = serde_json::from_slice(&body) else {
+                return reply(&mut s, "400 Bad Request", "");
+            };
+            if p == "/statusline" {
+                let _ = tx.send(Input::StatusLine(v));
+            } else {
+                let Ok(h) = Hook::parse(&v) else { return reply(&mut s, "400 Bad Request", "") };
+                if let Some(h) = h { let _ = tx.send(Input::Hook(h)); }
             }
+            reply(&mut s, "200 OK", ""); // never a decision: the widget only observes
         }
         _ => reply(&mut s, "404 Not Found", ""),
     }

@@ -113,6 +113,71 @@ fn snapshot_json_matches_the_shared_fixture() {
 }
 
 #[test]
+fn statusline_without_original_posts_authenticated_usage_and_context_silently() {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (port, rx, _h) = start();
+    let snap = || rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    snap();
+    assert!(http(port, "POST /statusline", "{}").starts_with("HTTP/1.1 403"));
+    assert!(http(port, &format!("POST /h/{TOKEN}"), r#"{"hook_event_name":"SessionStart","session_id":"s"}"#).starts_with("HTTP/1.1 200"));
+    snap();
+    let body = br#"{"session_id":"s","context_window":{"used_percentage":42.7},
+        "rate_limits":{"five_hour":{"used_percentage":85.2,"resets_at":1900000000},
+        "seven_day":{"used_percentage":23,"resets_at":1900020000}}}"#;
+    let out = run_statusline(&claude_taskbar::config::dir(), body);
+    assert!(out.status.success() && out.stdout.is_empty() && out.stderr.is_empty());
+    let s = snap();
+    assert_eq!(s.sessions[0].context_pct, Some(43));
+    assert_eq!(s.usage.status, UsageStatus::Ok);
+    assert!(s.usage.fetched_at_ms.is_some() && s.sweat);
+    assert_eq!(s.usage.five_hour.unwrap(), UsageWindow { pct: 85, precise: 85.2, resets_at_ms: Some(1900000000000) });
+    assert_eq!(s.usage.seven_day.unwrap().resets_at_ms, Some(1900020000000));
+}
+
+fn run_statusline(dir: &Path, body: &[u8]) -> std::process::Output {
+    use std::process::{Command, Stdio};
+    let mut child = Command::new(env!("CARGO_BIN_EXE_claude-taskbar")).arg("--statusline")
+        .env("CLAUDE_TASKBAR_DIR", dir).current_dir(dir)
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(body).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn statusline_preserves_bytes_and_exit_without_waiting_for_a_stalled_server() {
+    use claude_taskbar::{config::Config, installer::install_statusline};
+    use std::fs;
+    let dir = std::env::temp_dir().join(claude_taskbar::config::random_hex32());
+    fs::create_dir(&dir).unwrap();
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let ep = serde_json::json!({"port": l.local_addr().unwrap().port(), "token": TOKEN, "pid": std::process::id()});
+    fs::write(dir.join("endpoint.json"), ep.to_string()).unwrap();
+    let command = if cfg!(windows) { r#"findstr "^" & exit /b 37"# } else { "cat; exit 37" };
+    let settings = dir.join("settings.json");
+    fs::write(&settings, serde_json::json!({"statusLine":{"type":"command","command":command}}).to_string()).unwrap();
+    let cfg = Config { statusline_tap: true, ..Default::default() };
+    install_statusline(&settings, &dir, Path::new(env!("CARGO_BIN_EXE_claude-taskbar")), &cfg, true).unwrap();
+    let body = b"  { \"session_id\": \"a&b\" }\r\n";
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || tx.send(l.accept().unwrap().0).unwrap());
+    let workdir = dir.clone();
+    let (done, output) = mpsc::channel();
+    std::thread::spawn(move || done.send(run_statusline(&workdir, body)).unwrap());
+    let mut stream = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    // Start timing after the connection, excluding cold process startup. Never send an ack.
+    let out = output.recv_timeout(Duration::from_secs(1)).unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+    let mut req = String::new();
+    stream.read_to_string(&mut req).unwrap();
+    assert_eq!(out.status.code(), Some(37));
+    assert_eq!(out.stdout, body);
+    assert!(req.starts_with("POST /statusline HTTP/1.1\r\n"));
+    assert!(req.contains(&format!("X-Taskbar-Token: {TOKEN}\r\n")));
+    assert!(req.as_bytes().ends_with(body));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn hook_exe_reads_piped_stdin_forwards_and_prints_nothing() {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let (_port, rx, _h) = start();

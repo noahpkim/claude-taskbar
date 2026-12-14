@@ -155,6 +155,7 @@ pub struct Session {
     pub open_tools: Vec<OpenTool>, pub pending: Option<Pending>,
     pub subagents: Vec<Subagent>, pub done_at_ms: Option<u64>, pub error_at_ms: Option<u64>,
     pub metrics: Option<SessionMetrics>,
+    pub statusline_context_pct: Option<u8>, pub model: Option<String>,
     /// a turn finished and the user has not looked at the session's window since
     pub unseen_done: bool,
     pub reaction: Option<Reaction>,
@@ -241,7 +242,7 @@ pub struct SessionMetrics { pub context_pct: Option<u8>, pub cache_hit_pct: Opti
 #[derive(Default, Clone, Debug)]
 pub struct Facts { pub sessions: HashMap<String, SessionFacts> }
 
-pub enum Input { Hook(Hook), Tick(Facts), UsageChanged(UsageView), CodexUsageChanged(Option<CodexUsage>), Prefs(Prefs), Foreground(i64) /* a window came to the front */, Sounds(bool) /* legacy: both sound flags; the tray/app callers move to Prefs */, Refresh /* env changed: re-emit */ }
+pub enum Input { Hook(Hook), StatusLine(Value), Tick(Facts), UsageChanged(UsageView), CodexUsageChanged(Option<CodexUsage>), Prefs(Prefs), Foreground(i64) /* a window came to the front */, Sounds(bool) /* legacy: both sound flags; the tray/app callers move to Prefs */, Refresh /* env changed: re-emit */ }
 
 /// Settings the core needs (the rest of Settings lives in config.json and the shell).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

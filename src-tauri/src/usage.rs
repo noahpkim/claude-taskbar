@@ -54,7 +54,7 @@ pub fn parse_rfc3339_ms(s: &str) -> Option<u64> {
     let off = match s.get(i..)? {
         "Z" | "z" => 0,
         t if t.len() == 6 && (t.starts_with('+') || t.starts_with('-')) => {
-            let m = t[1..3].parse::<i64>().ok()? * 60 + t[4..6].parse::<i64>().ok()?;
+            let m = t.get(1..3)?.parse::<i64>().ok()? * 60 + t.get(4..6)?.parse::<i64>().ok()?;
             if t.starts_with('+') { m } else { -m }
         }
         _ => return None,
@@ -68,20 +68,31 @@ pub fn parse_rfc3339_ms(s: &str) -> Option<u64> {
     u64::try_from(ms).ok()
 }
 
-fn window(v: &Value) -> Option<UsageWindow> {
+fn window(v: &Value, field: &str) -> Option<UsageWindow> {
     let o = v.as_object()?;
-    let util = o.get("utilization").and_then(Value::as_f64);
+    let util = o.get(field).and_then(Value::as_f64);
     let precise = o.get("utilization_precise").and_then(Value::as_f64).or(util)?;
     let pct = util.unwrap_or(precise).round().clamp(0.0, 100.0) as u8;
-    let resets_at_ms = o.get("resets_at").and_then(Value::as_str).and_then(parse_rfc3339_ms);
+    let reset = &v["resets_at"];
+    let resets_at_ms = reset.as_u64().and_then(|s| s.checked_mul(1000))
+        .or_else(|| reset.as_str().and_then(parse_rfc3339_ms));
     Some(UsageWindow { pct, precise, resets_at_ms })
 }
 
 pub fn parse_usage(body: &str, _now_ms: u64) -> Result<(Option<UsageWindow>, Option<UsageWindow>), ParseError> {
     let v: Value = serde_json::from_str(body).map_err(|_| ParseError("not JSON"))?;
-    let (five, seven) = (window(&v["five_hour"]), window(&v["seven_day"]));
+    let (five, seven) = (window(&v["five_hour"], "utilization"), window(&v["seven_day"], "utilization"));
     if five.is_none() && seven.is_none() { return Err(ParseError("no usage windows")); }
     Ok((five, seven))
+}
+
+pub(crate) fn statusline_view(prev: &UsageView, v: &Value, now: u64) -> Option<UsageView> {
+    let limits = v.get("rate_limits").unwrap_or(v);
+    let five = window(&limits["five_hour"], "used_percentage");
+    let seven = window(&limits["seven_day"], "used_percentage");
+    if five.is_none() && seven.is_none() { return None; }
+    let delay = prev.next_poll_at_ms.and_then(|t| t.checked_sub(now)).unwrap_or(ACTIVE_MS);
+    Some(next_view(prev, Ok((five, seven)), now, delay))
 }
 
 // ---- view + schedule (pure) ----

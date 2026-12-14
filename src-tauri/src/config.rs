@@ -18,6 +18,7 @@ pub enum Placement { #[default] Auto, Left, Right }
 #[serde(default, rename_all = "camelCase")]
 pub struct Config {
     pub port: u16, pub token: String, pub first_run_done: bool,
+    pub statusline_tap: bool,
     // Settings window (ARCHITECTURE 15.1)
     pub sounds_permission: bool, pub sounds_done: bool,
     pub toast_permission: bool, pub toast_done: bool, pub toast_usage: bool,
@@ -38,7 +39,7 @@ impl Default for Config {
         Config { placement: Placement::Auto, monitor: None, float_positions: Default::default(),
             port: 47800, token: String::new(), first_run_done: false, sounds_permission: true, sounds_done: true,
             toast_permission: true, toast_done: true, toast_usage: true, usage_warn_pct: 80, accessories: Default::default(),
-            accessories_enabled: false, meter_style: MeterStyle::A }
+            accessories_enabled: false, meter_style: MeterStyle::A, statusline_tap: false }
     }
 }
 

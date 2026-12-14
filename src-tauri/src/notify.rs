@@ -50,19 +50,17 @@ pub const APP_ID: &str = "ClaudeTaskbar.Widget";
 /// labelled "Claude Taskbar" instead of "Windows PowerShell". Idempotent, per-user, no admin needed.
 #[cfg(windows)]
 pub fn register_app_id() -> bool {
-    #[link(name = "advapi32")]
-    extern "system" {
-        fn RegCreateKeyExW(key: isize, sub: *const u16, reserved: u32, class: *const u16, options: u32, sam: u32,
-            sec: *const u8, out: *mut isize, disp: *mut u32) -> i32;
-        fn RegSetValueExW(key: isize, name: *const u16, reserved: u32, ty: u32, data: *const u8, len: u32) -> i32;
-        fn RegCloseKey(key: isize) -> i32;
-    }
-    let w = |s: &str| -> Vec<u16> { s.encode_utf16().chain([0]).collect() };
+    register_app_id_in(crate::win32::HKCU)
+}
+
+#[cfg(windows)]
+fn register_app_id_in(root: isize) -> bool {
+    use crate::win32::{wide as w, RegCreateKeyExW, RegSetValueExW, RegCloseKey};
     let (sub_key, name, value) = (w(&format!("Software\\Classes\\AppUserModelId\\{APP_ID}")), w("DisplayName"), w("Claude Taskbar"));
     unsafe {
         let mut key = 0isize;
-        // HKEY_CURRENT_USER, KEY_WRITE
-        if RegCreateKeyExW(0x8000_0001u32 as i32 as isize, sub_key.as_ptr(), 0, std::ptr::null(), 0, 0x20006, std::ptr::null(), &mut key, std::ptr::null_mut()) != 0 { return false; }
+        // KEY_WRITE
+        if RegCreateKeyExW(root, sub_key.as_ptr(), 0, std::ptr::null(), 0, 0x20006, std::ptr::null(), &mut key, std::ptr::null_mut()) != 0 { return false; }
         let ok = RegSetValueExW(key, name.as_ptr(), 0, 1, value.as_ptr() as *const u8, (value.len() * 2) as u32) == 0;
         RegCloseKey(key);
         ok
@@ -151,9 +149,21 @@ mod tests {
         assert_eq!(plan(&p, 5), Plan { toast: false, chime: Some(Chime::Permission) });
     }
     #[cfg(windows)]
-    #[test] fn app_id_registers_in_hkcu() {
-        assert!(register_app_id());
-        assert!(register_app_id(), "idempotent");
+    #[test] fn app_id_registers_in_private_hive() {
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "advapi32")]
+        extern "system" {
+            fn RegLoadAppKeyW(file: *const u16, key: *mut isize, access: u32, options: u32, reserved: u32) -> i32;
+        }
+        let dir = std::env::temp_dir().join(crate::config::random_hex32());
+        std::fs::create_dir(&dir).unwrap();
+        let file: Vec<_> = dir.join("test.hiv").as_os_str().encode_wide().chain([0]).collect();
+        let mut root = 0;
+        assert_eq!(unsafe { RegLoadAppKeyW(file.as_ptr(), &mut root, 0x20006, 1, 0) }, 0);
+        assert!(register_app_id_in(root));
+        assert!(register_app_id_in(root), "idempotent");
+        unsafe { crate::win32::RegCloseKey(root); }
+        std::fs::remove_dir_all(dir).unwrap();
     }
     #[test] fn embedded_chimes_are_wav_files() {
         assert!(PERMISSION_WAV.starts_with(b"RIFF") && DONE_WAV.starts_with(b"RIFF"));

@@ -158,6 +158,7 @@ fn new_session(h: &Hook, now: u64, adopted: bool) -> Session {
     Session { source: h.source, id: h.session_id.clone(), project: project_of(&cwd), cwd, own: Asleep, pid: None,
         created_ms: None, window: None, adopted, started_ms: now, turn_started_ms: None,
         last_event_ms: now, transcript_path: None, tool: None, open_tools: vec![], pending: None,
+        statusline_context_pct: None, model: None,
         subagents: vec![], done_at_ms: None, error_at_ms: None, metrics: None, unseen_done: false, reaction: None, spawn_queue: vec![] }
 }
 
@@ -423,8 +424,30 @@ fn reduce_input(state: &mut State, input: Input, now_ms: u64) -> Vec<Effect> {
     match input {
         Input::Hook(h) => hook(state, h, now_ms),
         Input::Tick(f) => tick(state, f, now_ms),
+        Input::StatusLine(v) => {
+            let mut changed = false;
+            if let Some(s) = state.sessions.iter_mut().find(|s| s.source == Source::Claude && v["session_id"] == s.id) {
+                if let Some(pct) = v["context_window"]["used_percentage"].as_f64() {
+                    let pct = Some(pct.round().clamp(0.0, 100.0) as u8);
+                    changed = s.statusline_context_pct != pct;
+                    s.statusline_context_pct = pct;
+                }
+                let model = &v["model"];
+                if let Some(name) = model["id"].as_str().or(model["display_name"].as_str()).or(model.as_str()) {
+                    s.model = Some(name.to_owned());
+                }
+            }
+            if let Some(u) = crate::usage::statusline_view(&state.usage, &v, now_ms) {
+                return reduce_input(state, Input::UsageChanged(u), now_ms);
+            }
+            if changed { vec![Effect::Changed] } else { vec![] }
+        }
         Input::CodexUsageChanged(u) => { state.codex_usage = u; vec![Effect::Changed] }
-        Input::UsageChanged(u) => {
+        Input::UsageChanged(mut u) => {
+            // The poller's private history can predate the last successful statusline sample.
+            if u.status != UsageStatus::Ok && u.fetched_at_ms < state.usage.fetched_at_ms {
+                u = UsageView { status: UsageStatus::Stale, reason: u.reason, next_poll_at_ms: u.next_poll_at_ms, ..state.usage.clone() };
+            }
             let mut fx = vec![Effect::Changed];
             usage_alerts(state, &u, now_ms, &mut fx);
             let fresh = u.fetched_at_ms.is_some_and(|t| now_ms.saturating_sub(t) < SWEAT_FRESH_MS);
@@ -467,7 +490,7 @@ fn session_view(s: &Session) -> SessionView {
         tool: s.tool.clone(),
         pending: pend.map(|p| PendingView { tool_name: p.tool_name.clone(), target: target(&p.input) }),
         started_at_ms: s.started_ms, turn_started_at_ms: s.turn_started_ms, last_event_at_ms: s.last_event_ms,
-        adopted: s.adopted, can_focus: s.window.is_some(), context_pct: s.metrics.and_then(|m| m.context_pct),
+        adopted: s.adopted, can_focus: s.window.is_some(), context_pct: s.statusline_context_pct.or_else(|| s.metrics.and_then(|m| m.context_pct)),
         unseen_done: s.unseen_done, reaction: s.reaction,
         waiting_since_ms: (best == NeedsPermission).then(|| {
             s.pending.iter().chain(s.subagents.iter().filter_map(|a| a.pending.as_ref())).filter(|p| p.due_ms.is_none()).map(|p| p.since_ms).min()
@@ -998,6 +1021,19 @@ mod tests {
     }
     #[test] fn snapshot_usage_age_none_without_fetch() {
         assert_eq!(snapshot(&State::default(), 350, &SnapshotEnv::default()).usage.age_ms, None);
+    }
+    #[test] fn statusline_keeps_live_session_metadata_and_survives_a_failed_poll() {
+        let mut st = started();
+        reduce(&mut st, Input::StatusLine(json!({"session_id":"s1","model":{"id":"opus"},
+            "context_window":{"used_percentage":34},"five_hour":{"used_percentage":70,"resets_at":"2026-12-09T20:00:00Z"}})), 100);
+        assert_eq!(sess(&st, "s1").model.as_deref(), Some("opus"));
+        reduce(&mut st, Input::StatusLine(json!({"session_id":"unknown","context_window":{"used_percentage":51}})), 101);
+        assert_eq!(st.sessions.len(), 1);
+        assert_eq!(session_view(sess(&st, "s1")).context_pct, Some(34));
+        assert_eq!(st.usage.fetched_at_ms, Some(100));
+        reduce(&mut st, Input::UsageChanged(UsageView { reason: Some(UsageReason::NoToken), ..Default::default() }), 102);
+        assert_eq!(st.usage.status, UsageStatus::Stale);
+        assert_eq!(st.usage.five_hour.unwrap().pct, 70);
     }
     fn usage(p5: f64, fetched: Option<u64>) -> UsageView {
         UsageView { status: UsageStatus::Ok, reason: None, fetched_at_ms: fetched,

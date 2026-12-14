@@ -24,6 +24,66 @@ fn copy_of(name: &str) -> (PathBuf, PathBuf) {
 
 fn json(p: &Path) -> Value { serde_json::from_slice(&fs::read(p).unwrap()).unwrap() }
 
+#[test]
+fn statusline_requires_both_gates_and_round_trips_exact_bytes() {
+    use claude_taskbar::config::Config;
+    for original in ["", "{  }\r\n", "{\"theme\": \"dark\"}\r\n",
+        "\u{feff}{\"a\":1,\"nested\":{\"statusLine\":null},\r\n \"statusLine\" : { \"type\":\"command\", \"command\":\"echo \\u0061  \", \"padding\":2 }}\r\n"] {
+        let (dir, path) = copy_of("settings_empty.json");
+        fs::write(&path, original).unwrap();
+        let saved = dir.join("statusline-orig.json");
+        let mut cfg: Config = serde_json::from_str("{}").unwrap();
+        assert!(!cfg.statusline_tap);
+        assert!(serde_json::to_value(cfg.settings(false)).unwrap().get("statuslineTap").is_none());
+        let exe = plan().exe;
+        assert!(!install_statusline(&path, &dir, &exe, &cfg, true).unwrap().changed);
+        cfg.statusline_tap = true;
+        assert!(!install_statusline(&path, &dir, &exe, &cfg, false).unwrap().changed);
+        assert!(!saved.exists());
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        assert!(install_statusline(&path, &dir, &exe, &cfg, true).unwrap().changed);
+        assert!(!install_statusline(&path, &dir, &exe, &cfg, true).unwrap().changed);
+        assert_eq!(json(&saved)["command"].as_str(), original.contains("padding").then_some("echo a  "));
+        assert!(!uninstall_statusline(&path, &dir, &cfg, false).unwrap().changed);
+        assert!(!uninstall_statusline(&path, &dir, &Config::default(), true).unwrap().changed);
+        assert!(uninstall_statusline(&path, &dir, &cfg, true).unwrap().changed);
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        assert!(!saved.exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn statusline_without_prior_settings_leaves_a_valid_empty_object() {
+    let (dir, _) = copy_of("settings_empty.json");
+    let settings = dir.join("missing.json");
+    let cfg = claude_taskbar::config::Config { statusline_tap: true, ..Default::default() };
+    install_statusline(&settings, &dir, &plan().exe, &cfg, true).unwrap();
+    uninstall_statusline(&settings, &dir, &cfg, true).unwrap();
+    assert_eq!(json(&settings), serde_json::json!({}));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn statusline_preserves_other_edits_and_refuses_to_overwrite_a_new_command() {
+    let (dir, path) = copy_of("settings_no_hooks.json");
+    let cfg = claude_taskbar::config::Config { statusline_tap: true, ..Default::default() };
+    install_statusline(&path, &dir, &plan().exe, &cfg, true).unwrap();
+    let mut edited = json(&path);
+    assert_eq!(edited["statusLine"]["command"], format!("\"{}\" --statusline", plan().exe.display()));
+    edited["theme"] = "light".into();
+    let mut replaced = edited.clone();
+    replaced["statusLine"]["command"] = "other".into();
+    fs::write(&path, replaced.to_string()).unwrap();
+    assert!(matches!(uninstall_statusline(&path, &dir, &cfg, true), Err(InstallError::Conflict)));
+    assert_eq!(json(&path), replaced);
+    fs::write(&path, serde_json::to_string_pretty(&edited).unwrap()).unwrap();
+    uninstall_statusline(&path, &dir, &cfg, true).unwrap();
+    assert_eq!(json(&path)["theme"], "light");
+    assert_eq!(json(&path)["statusLine"], json(&fixture("settings_no_hooks.json"))["statusLine"]);
+    fs::remove_dir_all(dir).unwrap();
+}
+
 fn ours(h: &Value) -> bool {
     h["url"].as_str().is_some_and(|u| u.starts_with("http://127.0.0.1:") && u.contains("/h"))
         || h["command"].as_str().is_some_and(|c| c.contains("claude-taskbar.exe"))

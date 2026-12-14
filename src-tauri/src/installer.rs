@@ -197,28 +197,35 @@ fn backup(path: &Path, raw: &[u8]) -> Result<PathBuf, InstallError> {
 
 /// Applies `edit` to a fresh read of the file and replaces it safely. `edit` returns the touched events.
 fn commit(path: &Path, source: Source, edit: &dyn Fn(&mut Map<String, Value>) -> Vec<String>) -> Result<Report, InstallError> {
+    commit_key(path, source, "hooks", |l, root| {
+        let events = edit(root);
+        Ok((events, serialize(root, &l.indent, l.newline)))
+    })
+}
+
+fn commit_key(path: &Path, source: Source, key: &str,
+    edit: impl Fn(&Loaded, &mut Map<String, Value>) -> Result<(Vec<String>, Vec<u8>), InstallError>,
+) -> Result<Report, InstallError> {
     for attempt in 0..2 {
         let l = load(path)?;
         let mut new_root = l.root.clone();
-        let events = edit(&mut new_root);
+        let (events, bytes) = edit(&l, &mut new_root)?;
         if new_root == l.root { return Ok(Report { changed: false, backup: None, events: vec![] }); }
 
         let tmp = path.with_extension("json.claude-taskbar.tmp");
         let result = (|| -> Result<Option<PathBuf>, InstallError> {
             if let Some(d) = path.parent() { fs::create_dir_all(d)?; }
-            let bytes = serialize(&new_root, &l.indent, l.newline);
             {
                 let f = fs::File::create(&tmp)?;
                 io::Write::write_all(&mut &f, &bytes)?;
                 f.sync_all()?;
             }
-            let back: Value = serde_json::from_slice(&fs::read(&tmp)?).map_err(|e| InstallError::Verify(e.to_string()))?;
-            let back = back.as_object().ok_or_else(|| InstallError::Verify("root not an object".into()))?;
-            if back.iter().any(|(k, v)| k != "hooks" && l.root.get(k) != Some(v))
-                || l.root.keys().any(|k| k != "hooks" && !back.contains_key(k)) {
-                return Err(InstallError::Verify("non-hooks keys differ".into()));
+            let back = load(&tmp)?.root;
+            if back != new_root || back.iter().any(|(k, v)| k != key && l.root.get(k) != Some(v))
+                || l.root.keys().any(|k| k != key && !back.contains_key(k)) {
+                return Err(InstallError::Verify(format!("unexpected edits to {key} or adjacent keys")));
             }
-            if foreign_handlers(back, source) != foreign_handlers(&l.root, source) {
+            if foreign_handlers(&back, source) != foreign_handlers(&l.root, source) {
                 return Err(InstallError::Verify("foreign hooks differ".into()));
             }
             let now = fs::metadata(path).ok().and_then(|m| Some((m.len(), m.modified().ok()?)));
@@ -234,6 +241,96 @@ fn commit(path: &Path, source: Source, edit: &dyn Fn(&mut Map<String, Value>) ->
         }
     }
     Err(InstallError::Conflict)
+}
+
+// Find the original spelling (including escapes) without retaining unrelated settings in AppData.
+fn statusline_span(text: &str) -> Result<std::ops::Range<usize>, InstallError> {
+    let invalid = || InstallError::Invalid("cannot locate statusLine".into());
+    let mut rest = text.split_once('{').ok_or_else(invalid)?.1;
+    loop {
+        let mut keys = serde_json::Deserializer::from_str(rest).into_iter::<String>();
+        let key = keys.next().and_then(Result::ok).ok_or_else(invalid)?;
+        rest = rest[keys.byte_offset()..].trim_start().strip_prefix(':').ok_or_else(invalid)?.trim_start();
+        let mut values = serde_json::Deserializer::from_str(rest).into_iter::<serde::de::IgnoredAny>();
+        values.next().and_then(Result::ok).ok_or_else(invalid)?;
+        let start = text.len() - rest.len();
+        if key == "statusLine" { return Ok(start..start + values.byte_offset()); }
+        rest = rest[values.byte_offset()..].trim_start().strip_prefix(',').ok_or_else(invalid)?;
+    }
+}
+
+/// Dormant until a Settings action explicitly requests installation.
+pub fn install_statusline(settings: &Path, dir: &Path, exe: &Path, cfg: &crate::config::Config, user_toggled: bool)
+    -> Result<Report, InstallError> {
+    if !cfg.statusline_tap || !user_toggled { return Ok(Report::default()); }
+    let saved = dir.join("statusline-orig.json");
+    let wrapper = format!("\"{}\" --statusline", exe.display());
+    commit_key(settings, Source::Claude, "statusLine", |l, root| {
+        let mut text = String::from_utf8(l.raw.clone().unwrap_or_default()).map_err(|e| InstallError::Invalid(e.to_string()))?;
+        let mut line = root.get("statusLine").cloned().unwrap_or_else(|| json!({"type":"command"}));
+        let command = line["command"].as_str();
+        if command == Some(&wrapper) && saved.is_file() { return Ok((vec![], vec![])); }
+        if root.contains_key("statusLine") && (line["type"] != "command" || command.is_none_or(|c| c.trim_end().ends_with(" --statusline"))) {
+            return Err(InstallError::Invalid("unsupported or already wrapped statusLine".into()));
+        }
+        let span = root.contains_key("statusLine").then(|| statusline_span(&text)).transpose()?;
+        let original = span.clone().map(|r| &text[r]);
+        let command = command.map(str::to_owned);
+        line["command"] = json!(wrapper);
+        let record = json!({"command": command, "original": original, "wrapper": line,
+            "empty": (l.raw.is_some() && text.trim().is_empty()).then_some(&text)}).to_string();
+        if let Some(r) = span {
+            text.replace_range(r, &line.to_string());
+        } else {
+            if text.trim().is_empty() { text = "{}".into(); }
+            let comma = if root.is_empty() { "" } else { "," };
+            text.insert_str(text.find('{').unwrap() + 1, &format!("\"statusLine\":{line}{comma}"));
+        }
+        root.insert("statusLine".into(), line);
+        if saved.try_exists()? {
+            if fs::read(&saved)? != record.as_bytes() { return Err(InstallError::Conflict); }
+        } else {
+            crate::config::write_atomic(&saved, record.as_bytes())?;
+        }
+        Ok((vec!["statusLine".into()], text.into_bytes()))
+    })
+}
+
+pub fn uninstall_statusline(settings: &Path, dir: &Path, cfg: &crate::config::Config, user_toggled: bool)
+    -> Result<Report, InstallError> {
+    let saved = dir.join("statusline-orig.json");
+    if !cfg.statusline_tap || !user_toggled || !saved.try_exists()? { return Ok(Report::default()); }
+    let invalid = |e: serde_json::Error| InstallError::Invalid(e.to_string());
+    let record: Value = serde_json::from_slice(&fs::read(&saved)?).map_err(invalid)?;
+    let report = commit_key(settings, Source::Claude, "statusLine", |l, root| {
+        let line = root.get("statusLine").ok_or(InstallError::Conflict)?;
+        if line != &record["wrapper"] || !line["command"].as_str().is_some_and(|s| s.ends_with(" --statusline")) {
+            return Err(InstallError::Conflict);
+        }
+        let mut text = String::from_utf8(l.raw.clone().unwrap()).map_err(|e| InstallError::Invalid(e.to_string()))?;
+        let span = statusline_span(&text)?;
+        let original = record.get("original").ok_or(InstallError::Conflict)?;
+        if let Some(raw) = original.as_str() {
+            let old: Value = serde_json::from_str(raw).map_err(invalid)?;
+            if !old["command"].is_string() || old["command"] != record["command"] { return Err(InstallError::Conflict); }
+            text.replace_range(span, raw);
+            root.insert("statusLine".into(), old);
+        } else {
+            if !original.is_null() || !record["command"].is_null() { return Err(InstallError::Conflict); }
+            root.remove("statusLine");
+            let start = text.find('{').unwrap() + 1;
+            if let Some(empty) = record["empty"].as_str().filter(|s| root.is_empty() && s.trim().is_empty()) {
+                text = empty.into();
+            } else if &text[start..span.start] == "\"statusLine\":" && (root.is_empty() || text[span.end..].starts_with(',')) {
+                text.replace_range(start..span.end + usize::from(text[span.end..].starts_with(',')), "");
+            } else {
+                return Ok((vec!["statusLine".into()], serialize(root, &l.indent, l.newline)));
+            }
+        }
+        Ok((vec!["statusLine".into()], text.into_bytes()))
+    })?;
+    fs::remove_file(saved)?;
+    Ok(report)
 }
 
 pub fn install(settings: &Path, plan: &InstallPlan) -> Result<Report, InstallError> {

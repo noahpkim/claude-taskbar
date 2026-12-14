@@ -211,13 +211,23 @@ pub fn pick(chain: &[Proc], windows: &[(isize, u32)]) -> (Option<u32>, Option<u3
     (claude, win.map(|w| w.0), win.map(|w| w.1))
 }
 
-fn send(addr: SocketAddr, token: &str, body: &[u8]) -> std::io::Result<()> {
+fn endpoint() -> Option<(SocketAddr, String)> {
+    let ep: Value = serde_json::from_slice(&std::fs::read(config::dir().join("endpoint.json")).ok()?).ok()?;
+    let port = u16::try_from(ep["port"].as_u64()?).ok()?;
+    let token = ep["token"].as_str()?;
+    let pid = u32::try_from(ep["pid"].as_u64()?).ok()?;
+    facts::process_created_ms(pid)?; // app is dead: skip the connect
+    Some((SocketAddr::from(([127, 0, 0, 1], port)), token.to_owned()))
+}
+
+fn post(addr: SocketAddr, path: &str, token: &str, body: &[u8]) -> std::io::Result<()> {
     let mut s = TcpStream::connect_timeout(&addr, Duration::from_millis(50))?;
     s.set_write_timeout(Some(Duration::from_millis(100)))?;
     s.set_read_timeout(Some(Duration::from_millis(100)))?;
-    let head = format!("POST /h HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Taskbar-Token: {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+    let head = format!("POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Taskbar-Token: {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
     s.write_all(head.as_bytes())?;
     s.write_all(body)?;
+    if path == "/statusline" { return Ok(()); } // never wait for the widget's reply
     let mut ack = [0u8; 12];
     let _ = s.read(&mut ack); // wait for the reply so the app has the event before we exit
     Ok(())
@@ -235,12 +245,48 @@ fn forward(codex: bool) -> Option<()> {
     let raw = read_stdin()?;
     if !codex { dbg("stdin read"); }
     let mut payload = parse_payload(&raw, codex)?;
-    let ep: Value = serde_json::from_slice(&std::fs::read(config::dir().join("endpoint.json")).ok()?).ok()?;
-    let (port, token, app_pid) = (ep["port"].as_u64()? as u16, ep["token"].as_str()?, ep["pid"].as_u64()? as u32);
+    let (addr, token) = endpoint()?;
     if !codex { dbg("endpoint ok"); }
-    if facts::process_created_ms(app_pid).is_none() { return None; } // app is dead: skip the connect
     if payload["hook_event_name"] == "SessionStart" { capture(&mut payload); }
-    send(SocketAddr::from(([127, 0, 0, 1], port)), token, payload.to_string().as_bytes()).ok()
+    post(addr, "/h", &token, payload.to_string().as_bytes()).ok()
+}
+
+fn original_statusline(raw: &[u8]) -> Option<i32> {
+    use std::process::{Command, Stdio};
+    let bytes = std::fs::read(config::dir().join("statusline-orig.json")).ok()?;
+    let saved: Value = serde_json::from_slice(&bytes).ok()?;
+    let command = saved["command"].as_str()?;
+    #[cfg(windows)]
+    let mut shell = {
+        use std::os::windows::process::CommandExt;
+        let mut cmd = Command::new("cmd.exe");
+        cmd.args(["/D", "/S", "/C"]).raw_arg(format!("\"{command}\"")).creation_flags(0x08000000); // CREATE_NO_WINDOW
+        cmd
+    };
+    #[cfg(not(windows))]
+    let mut shell = { let mut sh = Command::new("sh"); sh.args(["-c", command]); sh };
+    // Inherited stdout streams verbatim, even while the command is still reading stdin.
+    let mut child = shell.stdin(Stdio::piped()).spawn().ok()?;
+    let _ = child.stdin.take()?.write_all(raw);
+    child.wait().ok()?.code()
+}
+
+pub fn statusline() -> i32 {
+    let mut raw = Vec::new();
+    if std::io::stdin().read_to_end(&mut raw).is_err() { return 0; }
+    let raw = std::sync::Arc::new(raw);
+    let body = raw.clone();
+    let start = std::time::Instant::now();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _ = std::thread::Builder::new().spawn(move || {
+        if body.len() <= 1 << 20 && parse_payload(&body, false).is_some() {
+            if let Some((addr, token)) = endpoint() { let _ = post(addr, "/statusline", &token, &body); }
+        }
+        let _ = tx.send(());
+    });
+    let code = original_statusline(&raw).unwrap_or(0);
+    let _ = rx.recv_timeout(Duration::from_secs(1).saturating_sub(start.elapsed()));
+    code
 }
 
 fn capture(payload: &mut Value) {
