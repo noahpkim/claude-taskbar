@@ -6,7 +6,10 @@
 
 Watch Claude Code and Codex work, see the moment one needs you, and jump back into the right terminal with one click.
 
-<img src="design/readme/taskbar.png" width="524" alt="Usage meter with an orange Claude bar and a blue Codex bar, beside Pip wearing headphones">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="design/readme/hero.png">
+  <img src="design/readme/hero.gif" width="640" alt="Pip types beside the usage bars. A Codex robot joins, then Pip waves for permission in amber and holds up a check mark when done.">
+</picture>
 
 <img src="design/popover.png" width="640" alt="Usage popover with Claude and Codex five-hour and weekly limits, in dark and light themes">
 
@@ -45,6 +48,8 @@ Before removing the app, turn off the status line option and click **Uninstall**
 - **Click a session** to bring its window forward. Click again to minimize it.
 - **Ctrl+Alt+J** jumps to the session that's waited longest. If none are waiting, it brings up the last session that finished while you were away.
 - **Click the meter** for reset times, weekly percentages and today's Claude session count, tokens and estimated API cost. Switch between **Lanes**, **Rings** and **Pill** in **Settings → Appearance**.
+
+<img src="design/readme/taskbar.png" width="364" alt="Pill meter with an orange Claude bar and a blue Codex bar showing 61% usage, beside Pip wearing headphones">
 
 ## Privacy
 

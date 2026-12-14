@@ -6,7 +6,7 @@ from PIL import Image
 D = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SP, OUT = os.path.join(D, "sprites"), os.path.join(D, "readme")
 STATES = json.load(open(os.path.join(SP, "states.json")))
-K, PAD, BG = 6, 4, (32, 32, 32, 255)  # pixel scale, top/side margin in sprite px (room for the hop), taskbar grey
+K, PAD, BG = 6, 4, "#232225"  # pixel scale, room for the hop, dark taskbar (--bar)
 STEP = 125  # ms per gif frame = the reactions' 8 fps
 
 def strip(path):
@@ -24,8 +24,9 @@ def at(frames, fps, t_ms):
     return frames[int(t_ms * fps / 1000) % len(frames)]
 
 def save(name, ims):
-    big = [im.resize((im.width * K, im.height * K), Image.NEAREST).convert("P", palette=Image.ADAPTIVE) for im in ims]
-    big[0].save(os.path.join(OUT, name), save_all=True, append_images=big[1:], duration=STEP, loop=0, disposal=1)
+    big = [im.convert("RGB").resize((im.width * K, im.height * K), Image.NEAREST) for im in ims]
+    # GIF delays use whole centiseconds. Alternate 12 and 13 to keep 8 fps.
+    big[0].save(os.path.join(OUT, name), save_all=True, append_images=big[1:], duration=[120, 130] * (len(big) // 2), loop=0, disposal=1)
     print(name, len(big), "frames")
 
 def reaction(kind):
