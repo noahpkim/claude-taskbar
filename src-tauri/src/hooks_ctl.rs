@@ -2,6 +2,7 @@
 use crate::model::Source;
 use crate::config::{self, Config};
 use crate::installer::{self, InstallError, InstallPlan, InstallStatus, Report};
+use std::fs;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -45,50 +46,74 @@ pub fn state(settings: &Path, plan: &InstallPlan) -> HooksState {
     }
 }
 
-/// Undoes `first` (already written to `path`) when the second file failed, so a failure never leaves half the setup.
-fn rollback_on_error(path: &Path, mut first: Report, second: Result<Report, InstallError>) -> Result<Report, InstallError> {
-    match second {
-        Ok(r) => { first.merge(r); Ok(first) }
-        Err(e) => {
-            let undone = match &first.backup {
-                Some(b) => std::fs::copy(b, path).map(drop),
-                None if first.changed => std::fs::remove_file(path), // the file did not exist before
-                None => Ok(()),
-            };
-            if let Err(u) = undone { eprintln!("could not restore {}: {u}", path.display()); return Err(u.into()); }
-            Err(e)
-        }
+fn rollback_on_error(writes: Vec<(&Path, Report, Vec<u8>)>, cause: InstallError) -> InstallError {
+    let mut failures = vec![];
+    for (path, report, written) in writes.into_iter().rev() {
+        if !report.changed { continue; }
+        let result = match fs::read(path) {
+            Ok(current) if current == written => match report.backup {
+                Some(backup) => fs::rename(backup, path),
+                None => fs::remove_file(path), // created by this operation
+            },
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Err(std::io::Error::other("file changed since our write")),
+        };
+        if let Err(e) = result { failures.push(format!("{}: {e}", path.display())); }
     }
+    if failures.is_empty() { return cause; }
+    InstallError::Verify(format!("{cause}. Rollback needs a manual check: {}", failures.join(", ")))
 }
 
 fn save_config(cfg: &Config) -> Result<(), InstallError> {
     config::save(cfg).map_err(|e| { eprintln!("could not save config: {e}"); e.into() })
 }
 
-/// Explicit user action. Remembers the approval so later launches may repair stale entries.
-pub fn install(settings: &Path, cfg: &mut Config) -> Result<Report, InstallError> {
+#[derive(PartialEq)]
+enum Action { Install, Uninstall, CliUninstall }
+
+fn change_hooks(settings: &Path, cfg: &mut Config, action: Action) -> Result<Report, InstallError> {
     let p = plan(cfg);
     let codex = codex_path();
-    // Parse both files before writing either.
-    installer::status(settings, &p)?;
-    if let Some(path) = &codex { installer::status_for(path, &p, Source::Codex)?; }
-    let mut r = installer::install(settings, &p)?;
-    if let Some(path) = &codex { r = rollback_on_error(settings, r, installer::install_for(path, &p, Source::Codex))?; }
-    cfg.first_run_done = true;
-    save_config(cfg)?;
-    Ok(r)
+    let files = [(Some(settings), Source::Claude), (codex.as_deref(), Source::Codex)];
+    if action != Action::CliUninstall {
+        for (path, source) in files {
+            if let Some(path) = path { installer::status_for(path, &p, source)?; }
+        }
+    }
+    let mut writes = vec![];
+    let mut failures = vec![];
+    for (path, source) in files {
+        let Some(path) = path else { continue };
+        let result = if action == Action::Install { installer::install_for(path, &p, source) }
+            else { installer::uninstall_for(path, source) };
+        match result {
+            Ok((report, bytes)) => writes.push((path, report, bytes)),
+            Err(e) if action == Action::CliUninstall => failures.push(format!("{}: {e}", path.display())),
+            Err(e) => return Err(rollback_on_error(writes, e)),
+        }
+    }
+    let before = cfg.first_run_done;
+    cfg.first_run_done = action == Action::Install;
+    if let Err(e) = save_config(cfg) {
+        cfg.first_run_done = before;
+        let err = rollback_on_error(writes, e);
+        if action != Action::CliUninstall { return Err(err); }
+        failures.push(format!("config.json: {err}"));
+    } else if failures.is_empty() {
+        let mut report = Report::default();
+        for (_, r, _) in writes { report.merge(r); }
+        return Ok(report);
+    }
+    Err(std::io::Error::other(failures.join("\n")).into())
+}
+
+/// Explicit user action. Remembers the approval so later launches may repair stale entries.
+pub fn install(settings: &Path, cfg: &mut Config) -> Result<Report, InstallError> {
+    change_hooks(settings, cfg, Action::Install)
 }
 
 pub fn uninstall(settings: &Path, cfg: &mut Config) -> Result<Report, InstallError> {
-    let p = plan(cfg);
-    let codex = codex_path();
-    installer::status(settings, &p)?;
-    if let Some(path) = &codex { installer::status_for(path, &p, Source::Codex)?; }
-    let mut r = installer::uninstall(settings)?;
-    if let Some(path) = &codex { r = rollback_on_error(settings, r, installer::uninstall_for(path, Source::Codex))?; }
-    cfg.first_run_done = false;
-    save_config(cfg)?;
-    Ok(r)
+    change_hooks(settings, cfg, Action::Uninstall)
 }
 
 /// At startup: if the user approved the hooks before but port/token/exe changed, repair them.
@@ -101,7 +126,7 @@ pub fn repair_if_approved(settings: &Path, cfg: &Config) -> Option<Result<Report
         let Some(path) = path else { continue };
         if matches!(installer::status_for(&path, &p, source), Ok(InstallStatus::PortOrTokenStale | InstallStatus::Partial(_))) {
             match installer::install_for(&path, &p, source) {
-                Ok(r) => report.get_or_insert_with(Report::default).merge(r),
+                Ok((r, _)) => report.get_or_insert_with(Report::default).merge(r),
                 Err(e) => return Some(Err(e)),
             }
         }
@@ -155,7 +180,7 @@ pub fn cli(args: &[String]) -> i32 {
     let path = settings_path();
     let res = if enable || disable {
         change_statusline(&path, &mut cfg, enable).and_then(|r| { config::save(&cfg)?; Ok(r) })
-    } else if installing { install(&path, &mut cfg) } else { uninstall(&path, &mut cfg) };
+    } else if installing { install(&path, &mut cfg) } else { change_hooks(&path, &mut cfg, Action::CliUninstall) };
     match res {
         Ok(r) => {
             println!("ok: changed={} backup={:?} file={}", r.changed, r.backup, path.display());
@@ -343,6 +368,68 @@ mod tests {
         assert_eq!(std::fs::read_to_string(home.join("hooks.json")).unwrap(), "{ not json");
         assert!(uninstall(&p, &mut c).is_err());
         assert_eq!(std::fs::read_to_string(&p).unwrap(), original);
+    }
+
+    #[test] fn rollback_preserves_edits_to_existing_and_new_files() {
+        let _guard = ENV.lock().unwrap();
+        let path = tmp("edited");
+        let p = plan(&cfg(T1));
+        for existing in [false, true] {
+            if existing { fs::write(&path, "{}").unwrap(); }
+            let (report, written) = installer::install_for(&path, &p, Source::Claude).unwrap();
+            let mut edited = written.clone();
+            edited.push(b' ');
+            fs::write(&path, &edited).unwrap();
+            let cause = InstallError::Invalid("broken hooks.json".into());
+            let err = rollback_on_error(vec![(&path, report, written)], cause).to_string();
+            assert!(err.contains("settings.json") && err.contains("file changed") && err.contains("manual check"));
+            assert_eq!(fs::read(&path).unwrap(), edited);
+        }
+    }
+
+    #[test] fn cli_uninstall_removes_hooks_from_each_valid_file() {
+        let _guard = ENV.lock().unwrap();
+        let path = tmp("cli-uninstall");
+        let home = path.parent().unwrap().join("codex");
+        fs::create_dir(&home).unwrap();
+        let hooks = home.join("hooks.json");
+        let previous = std::env::var_os("CLAUDE_TASKBAR_SETTINGS");
+        std::env::set_var("CLAUDE_TASKBAR_SETTINGS", &path);
+        for (bad, good) in [(&hooks, &path), (&path, &hooks)] {
+            install(&path, &mut cfg(T1)).unwrap();
+            fs::write(bad, "{ broken").unwrap();
+            assert_eq!(cli(&["--uninstall-hooks".into()]), 1);
+            assert_eq!(fs::read_to_string(bad).unwrap(), "{ broken");
+            assert_eq!(fs::read_to_string(good).unwrap().trim(), "{}");
+            assert!(!config::load().first_run_done);
+            fs::write(bad, "{}").unwrap();
+        }
+        if let Some(p) = previous { std::env::set_var("CLAUDE_TASKBAR_SETTINGS", p); }
+        else { std::env::remove_var("CLAUDE_TASKBAR_SETTINGS"); }
+    }
+
+    #[test] fn failed_config_save_restores_both_files_and_approval() {
+        let _guard = ENV.lock().unwrap();
+        let path = tmp("config-failure");
+        let home = path.parent().unwrap().join("codex");
+        fs::create_dir(&home).unwrap();
+        let hooks = home.join("hooks.json");
+        let original = r#"{"theme":"dark"}"#;
+        fs::write(&path, original).unwrap();
+        let mut c = cfg(T1);
+        let blocked = config::dir().join("config.tmp");
+        fs::create_dir(&blocked).unwrap();
+        assert!(install(&path, &mut c).is_err());
+        assert!(!c.first_run_done && !hooks.exists());
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+
+        fs::remove_dir(&blocked).unwrap();
+        install(&path, &mut c).unwrap();
+        let installed = [fs::read(&path).unwrap(), fs::read(&hooks).unwrap()];
+        fs::create_dir(&blocked).unwrap();
+        assert!(uninstall(&path, &mut c).is_err());
+        assert!(c.first_run_done && config::load().first_run_done);
+        assert_eq!([fs::read(&path).unwrap(), fs::read(&hooks).unwrap()], installed);
     }
 
     #[test] fn failed_second_write_restores_the_first_file() {

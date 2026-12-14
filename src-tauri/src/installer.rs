@@ -202,29 +202,30 @@ fn backup(path: &Path, raw: &[u8]) -> Result<PathBuf, InstallError> {
 }
 
 /// Applies `edit` to a fresh read of the file and replaces it safely. `edit` returns the touched events.
-fn commit(path: &Path, source: Source, edit: &dyn Fn(&mut Map<String, Value>) -> Vec<String>) -> Result<Report, InstallError> {
-    commit_key(path, source, "hooks", |l, root| {
+fn commit(path: &Path, source: Source, edit: &dyn Fn(&mut Map<String, Value>) -> Vec<String>) -> Result<(Report, Vec<u8>), InstallError> {
+    commit_key_with(path, source, "hooks", |l, root| {
         let events = edit(root);
         Ok((events, serialize(root, &l.indent, l.newline)))
-    })
+    }, &|| {})
 }
 
 fn commit_key(path: &Path, source: Source, key: &str,
     edit: impl Fn(&Loaded, &mut Map<String, Value>) -> Result<(Vec<String>, Vec<u8>), InstallError>,
 ) -> Result<Report, InstallError> {
-    commit_key_with(path, source, key, edit, &|| {})
+    commit_key_with(path, source, key, edit, &|| {}).map(|(report, _)| report)
 }
 
+/// Keep the written bytes separate from the logged report for rollback checks.
 /// `before_replace` runs right after the backup, before the final bytes check (a test seam).
 fn commit_key_with(path: &Path, source: Source, key: &str,
     edit: impl Fn(&Loaded, &mut Map<String, Value>) -> Result<(Vec<String>, Vec<u8>), InstallError>,
     before_replace: &dyn Fn(),
-) -> Result<Report, InstallError> {
+) -> Result<(Report, Vec<u8>), InstallError> {
     for attempt in 0..2 {
         let l = load(path)?;
         let mut new_root = l.root.clone();
         let (events, bytes) = edit(&l, &mut new_root)?;
-        if new_root == l.root { return Ok(Report { changed: false, backup: None, events: vec![] }); }
+        if new_root == l.root { return Ok((Report::default(), vec![])); }
 
         let tmp = path.with_extension("json.claude-taskbar.tmp");
         let result = (|| -> Result<Option<PathBuf>, InstallError> {
@@ -252,7 +253,7 @@ fn commit_key_with(path: &Path, source: Source, key: &str,
             Ok(bak)
         })();
         match result {
-            Ok(backup) => return Ok(Report { changed: true, backup, events }),
+            Ok(backup) => return Ok((Report { changed: true, backup, events }, bytes)),
             Err(InstallError::Conflict) if attempt == 0 => { let _ = fs::remove_file(&tmp); }
             Err(e) => { let _ = fs::remove_file(&tmp); return Err(e); }
         }
@@ -349,10 +350,10 @@ pub fn uninstall_statusline(settings: &Path, dir: &Path, cfg: &crate::config::Co
 }
 
 pub fn install(settings: &Path, plan: &InstallPlan) -> Result<Report, InstallError> {
-    install_for(settings, plan, Source::Claude)
+    install_for(settings, plan, Source::Claude).map(|(report, _)| report)
 }
 
-pub(crate) fn install_for(settings: &Path, plan: &InstallPlan, source: Source) -> Result<Report, InstallError> {
+pub(crate) fn install_for(settings: &Path, plan: &InstallPlan, source: Source) -> Result<(Report, Vec<u8>), InstallError> {
     commit(settings, source, &|root| {
         let hooks = root.entry("hooks").or_insert_with(|| Value::Object(Map::new())).as_object_mut().unwrap();
         let mut touched = vec![];
@@ -372,10 +373,10 @@ pub(crate) fn install_for(settings: &Path, plan: &InstallPlan, source: Source) -
 }
 
 pub fn uninstall(settings: &Path) -> Result<Report, InstallError> {
-    uninstall_for(settings, Source::Claude)
+    uninstall_for(settings, Source::Claude).map(|(report, _)| report)
 }
 
-pub(crate) fn uninstall_for(settings: &Path, source: Source) -> Result<Report, InstallError> {
+pub(crate) fn uninstall_for(settings: &Path, source: Source) -> Result<(Report, Vec<u8>), InstallError> {
     commit(settings, source, &|root| {
         let Some(hooks) = root.get_mut("hooks").and_then(Value::as_object_mut) else { return vec![] };
         let mut touched = vec![];
