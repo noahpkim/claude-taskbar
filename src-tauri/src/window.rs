@@ -236,9 +236,9 @@ pub(crate) fn update_env(uia: Option<&windows::Win32::UI::Accessibility::IUIAuto
     let hwnd = display.taskbar(auto_hide);
     TASKBAR.store(hwnd, SeqCst);
     let bar = rect(hwnd);
-    // Keep the last measured gaps while hidden. A missing secondary bar normally floats.
+    // Keep the last measured gaps while hidden. A missing bar (Explorer still starting) floats rather than hides.
     let vis = !matches!(notification_state(), Some(2..=4)) && if hwnd == 0 {
-        !display.primary && !auto_hide
+        !auto_hide
     } else {
         revealed(bar, display.screen, auto_hide, unsafe { IsWindowVisible(hwnd) != 0 })
     };
