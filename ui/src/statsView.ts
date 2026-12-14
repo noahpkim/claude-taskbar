@@ -1,5 +1,5 @@
 // Pure HTML for the stats popover: today's numbers, then this week.
-import type { Stats, UsageView } from './contract';
+import type { CodexUsage, Stats, UsageView, UsageWindow } from './contract';
 import { level } from './usage';
 
 export const compact = (n: number) => n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n);
@@ -21,7 +21,9 @@ function weekLimit(u?: UsageView): string {
     + `<div class="bar ${lv}"><b style="width:${w.pct}%"></b></div></div>`;
 }
 
-export function statsHtml(s: Stats, usage?: UsageView): string {
+const percent = (w: UsageWindow | null) => w ? `${w.pct}%` : 'N/A';
+
+export function statsHtml(s: Stats, usage?: UsageView, codex?: CodexUsage | null): string {
   const max = Math.max(1, ...s.daily);
   const bars = s.daily.map((v, i) => {
     const d = dayOf(s, i);
@@ -33,6 +35,7 @@ export function statsHtml(s: Stats, usage?: UsageView): string {
     + `<div title="API-equivalent estimate, not your bill"><b>$${s.estCostUsd.toFixed(2)}</b><span>est. cost</span></div></div>`
     + `<div class="sep"></div><div class="st">This week</div>`
     + weekLimit(usage)
+    + (codex ? `<div class="wk st"><b class="codex">Codex</b> &middot; 5h ${percent(codex.fiveHour)} &middot; weekly ${percent(codex.sevenDay)}</div>` : '')
     + `<div class="days">${bars}</div>`
     + `<div class="ft" title="API-equivalent estimate, not your bill"><span>${compact(s.weekTokens)} tokens</span><span>$${s.weekEstCostUsd.toFixed(2)} est.</span></div>`
     + (s.unpricedModels.length ? `<div class="hint">Cost excludes unpriced models: ${s.unpricedModels.join(', ')}</div>` : '');

@@ -36,5 +36,7 @@ html, body { background: transparent; overflow: hidden; user-select: none; curso
 #card.in { animation: fade-in 120ms ease-out; }
 @keyframes fade-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { #card.in { animation: none; } }
+.project { overflow: hidden; text-overflow: ellipsis; }
+.codex { color: var(--cx); }
 .hd b { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .ai { flex: none; width: var(--px, 12px); height: var(--px, 12px); background: 0 0 / 100% 100% no-repeat; image-rendering: pixelated; }

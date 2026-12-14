@@ -14,7 +14,7 @@ foreach ($d in 'ctx', 'tint', 'pant') {
   Copy-Item (Join-Path $root "design\sprites\$d\*.png") (Join-Path $pub "sprites\$d") -Force
 }
 Copy-Item (Join-Path $root 'design\sprites\context.json') (Join-Path $pub 'sprites') -Force
-foreach ($d in 'seen', 'react') {
+foreach ($d in 'seen', 'react', 'codex') {
   New-Item -ItemType Directory -Force (Join-Path $pub "sprites\$d") | Out-Null
   Copy-Item (Join-Path $root "design\sprites\$d\*.png") (Join-Path $pub "sprites\$d") -Force
 }

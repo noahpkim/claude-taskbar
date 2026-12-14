@@ -1,6 +1,7 @@
-//! Installing and removing the widget's Claude Code hooks on the user's behalf.
+//! Installing and removing the widget's Claude Code and Codex hooks on the user's behalf.
 //! Nothing here runs on its own: the first write to the real settings.json only happens after the
-//! user picks "Install Claude Code hooks" (tray) or runs `claude-taskbar.exe --install-hooks`.
+//! user picks "Install hooks" (tray) or runs `claude-taskbar.exe --install-hooks`.
+use crate::model::Source;
 use crate::config::{self, Config};
 use crate::installer::{self, InstallError, InstallPlan, InstallStatus, Report};
 use std::path::{Path, PathBuf};
@@ -11,6 +12,7 @@ pub enum HooksState { Installed, NotInstalled, Outdated, Failed(String) }
 impl HooksState {
     pub fn text(&self) -> String {
         match self {
+            Self::Installed if codex_path().is_some() => "Hooks installed. Review new or changed Codex hooks in /hooks.".into(),
             Self::Installed => "Hooks installed".into(),
             Self::NotInstalled => "Hooks not installed".into(),
             Self::Outdated => "Hooks out of date".into(),
@@ -29,25 +31,35 @@ pub fn plan(cfg: &Config) -> InstallPlan {
     InstallPlan { port: cfg.port, token: cfg.token.clone(), exe: std::env::current_exe().unwrap_or_default() }
 }
 
+fn codex_path() -> Option<PathBuf> {
+    crate::codex_usage::home().filter(|p| p.is_dir()).map(|p| p.join("hooks.json"))
+}
+
 pub fn state(settings: &Path, plan: &InstallPlan) -> HooksState {
-    match installer::status(settings, plan) {
-        Ok(InstallStatus::Installed) => HooksState::Installed,
-        Ok(InstallStatus::NotInstalled) => HooksState::NotInstalled,
-        Ok(_) => HooksState::Outdated,
-        Err(e) => HooksState::Failed(e.to_string()),
+    let claude = installer::status(settings, plan);
+    let codex = codex_path().map(|path| installer::status_for(&path, plan, Source::Codex));
+    match (claude, codex) {
+        (Err(e), _) => HooksState::Failed(e.to_string()),
+        (_, Some(Err(e))) => HooksState::Failed(format!("Codex hooks.json: {e}")),
+        (Ok(InstallStatus::Installed), None | Some(Ok(InstallStatus::Installed))) => HooksState::Installed,
+        (Ok(InstallStatus::NotInstalled), None | Some(Ok(InstallStatus::NotInstalled))) => HooksState::NotInstalled,
+        _ => HooksState::Outdated,
     }
 }
 
 /// Explicit user action. Remembers the approval so later launches may repair stale entries.
 pub fn install(settings: &Path, cfg: &mut Config) -> Result<Report, InstallError> {
-    let r = installer::install(settings, &plan(cfg))?;
+    let p = plan(cfg);
+    let mut r = installer::install(settings, &p)?;
+    if let Some(path) = codex_path() { r.merge(installer::install_for(&path, &p, Source::Codex)?); }
     cfg.first_run_done = true;
     let _ = config::save(cfg);
     Ok(r)
 }
 
 pub fn uninstall(settings: &Path, cfg: &mut Config) -> Result<Report, InstallError> {
-    let r = installer::uninstall(settings)?;
+    let mut r = installer::uninstall(settings)?;
+    if let Some(path) = codex_path() { r.merge(installer::uninstall_for(&path, Source::Codex)?); }
     cfg.first_run_done = false;
     let _ = config::save(cfg);
     Ok(r)
@@ -58,10 +70,17 @@ pub fn uninstall(settings: &Path, cfg: &mut Config) -> Result<Report, InstallErr
 pub fn repair_if_approved(settings: &Path, cfg: &Config) -> Option<Result<Report, InstallError>> {
     if !cfg.first_run_done { return None; }
     let p = plan(cfg);
-    match installer::status(settings, &p) {
-        Ok(InstallStatus::PortOrTokenStale | InstallStatus::Partial(_)) => Some(installer::install(settings, &p)),
-        _ => None,
+    let mut report = None;
+    for (path, source) in [(Some(settings.to_owned()), Source::Claude), (codex_path(), Source::Codex)] {
+        let Some(path) = path else { continue };
+        if matches!(installer::status_for(&path, &p, source), Ok(InstallStatus::PortOrTokenStale | InstallStatus::Partial(_))) {
+            match installer::install_for(&path, &p, source) {
+                Ok(r) => report.get_or_insert_with(Report::default).merge(r),
+                Err(e) => return Some(Err(e)),
+            }
+        }
     }
+    report.map(Ok)
 }
 
 /// `--install-hooks` / `--uninstall-hooks`: scriptable, and usable when the widget cannot start.
@@ -69,20 +88,29 @@ pub fn cli(args: &[String]) -> i32 {
     unsafe { crate::win32::AttachConsole(0xFFFF_FFFF); } // print into the parent console, if any
     let mut cfg = config::load();
     let path = settings_path();
-    let res = if args.iter().any(|a| a == "--install-hooks") { install(&path, &mut cfg) } else { uninstall(&path, &mut cfg) };
+    let installing = args.iter().any(|a| a == "--install-hooks");
+    let res = if installing { install(&path, &mut cfg) } else { uninstall(&path, &mut cfg) };
     match res {
-        Ok(r) => { println!("ok: changed={} backup={:?} file={}", r.changed, r.backup, path.display()); 0 }
-        Err(e) => { println!("failed: {e} (file untouched: {})", path.display()); 1 }
+        Ok(r) => {
+            println!("ok: changed={} backup={:?} file={}", r.changed, r.backup, path.display());
+            if installing { println!("{}", HooksState::Installed.text()); }
+            0
+        }
+        Err(e) => { println!("failed: {e}"); 1 }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    // These tests share process-wide settings overrides.
+    static ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
     fn tmp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("ct-hooks-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
+        std::env::set_var("CODEX_HOME", d.join("codex"));
+        std::env::set_var("CLAUDE_TASKBAR_DIR", &d);
         d.join("settings.json")
     }
     fn cfg(token: &str) -> Config { Config { token: token.into(), ..Config::default() } }
@@ -90,6 +118,7 @@ mod tests {
     const T2: &str = "22222222222222222222222222222222";
 
     #[test] fn install_needs_the_explicit_call_and_uninstall_restores() {
+        let _guard = ENV.lock().unwrap();
         let p = tmp("flow");
         let original = r#"{"theme":"dark","hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo hi"}]}]}}"#;
         std::fs::write(&p, original).unwrap();
@@ -97,7 +126,6 @@ mod tests {
         assert_eq!(state(&p, &plan(&c)), HooksState::NotInstalled);
         assert!(repair_if_approved(&p, &c).is_none(), "never installs on its own");
         assert_eq!(std::fs::read_to_string(&p).unwrap(), original, "untouched");
-        std::env::set_var("CLAUDE_TASKBAR_DIR", p.parent().unwrap()); // keep config.json in the temp dir
         install(&p, &mut c).unwrap();
         assert!(c.first_run_done);
         assert_eq!(state(&p, &plan(&c)), HooksState::Installed);
@@ -109,9 +137,9 @@ mod tests {
     }
 
     #[test] fn repair_only_after_approval_and_only_when_stale() {
+        let _guard = ENV.lock().unwrap();
         let p = tmp("repair");
         std::fs::write(&p, "{}").unwrap();
-        std::env::set_var("CLAUDE_TASKBAR_DIR", p.parent().unwrap());
         let mut c = cfg(T1);
         install(&p, &mut c).unwrap();
         assert!(repair_if_approved(&p, &c).is_none(), "up to date: nothing to do");
@@ -126,12 +154,48 @@ mod tests {
         assert!(repair_if_approved(&p, &other).is_none());
     }
 
+    #[test] fn codex_merges_repairs_and_removes_only_widget_commands() {
+        use serde_json::{json, Value};
+        let _guard = ENV.lock().unwrap();
+        let p = tmp("codex");
+        let mut c = cfg(T1);
+        let home = p.parent().unwrap().join("codex");
+        install(&p, &mut c).unwrap();
+        assert!(!home.exists());
+        std::fs::create_dir(&home).unwrap();
+        let file = home.join("hooks.json");
+        let foreign = json!({"type":"command","command":"other-tool.exe --hook"});
+        let old = json!({"hooks":{"SessionStart":[{"hooks":[foreign,
+            {"type":"command","command":"\"C:\\old\\claude-taskbar.exe\" --hook"}]}]}});
+        let original = old.to_string();
+        std::fs::write(&file, &original).unwrap();
+        let read = || serde_json::from_slice::<Value>(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(state(&p, &plan(&c)), HooksState::Outdated);
+        let r = repair_if_approved(&p, &c).unwrap().unwrap();
+        assert_eq!(std::fs::read_to_string(r.backup.unwrap()).unwrap(), original);
+        let installed = read();
+        let hooks = installed["hooks"].as_object().unwrap();
+        assert_eq!(hooks.len(), 8);
+        let cmd = format!("\"{}\" --hook --codex", plan(&c).exe.display());
+        for event in ["SessionStart","UserPromptSubmit","PreToolUse","PermissionRequest","PostToolUse","Stop","Interrupt","SessionEnd"] {
+            assert_eq!(hooks[event].as_array().unwrap().last().unwrap(),
+                &json!({"hooks":[{"type":"command","command":cmd,"timeout":2}]}));
+        }
+        assert_eq!(hooks["SessionStart"][0]["hooks"], json!([foreign]));
+        assert!(!install(&p, &mut c).unwrap().changed);
+        assert!(repair_if_approved(&p, &c).is_none());
+        assert_eq!(state(&p, &plan(&c)), HooksState::Installed);
+        uninstall(&p, &mut c).unwrap();
+        assert_eq!(read(), json!({"hooks":{"SessionStart":[{"hooks":[foreign]}]}}));
+        assert!(!uninstall(&p, &mut c).unwrap().changed);
+    }
+
     #[test] fn broken_settings_reports_failure_and_stays_untouched() {
+        let _guard = ENV.lock().unwrap();
         let p = tmp("broken");
         std::fs::write(&p, "{ not json").unwrap();
         let c = cfg(T1);
         assert!(matches!(state(&p, &plan(&c)), HooksState::Failed(_)));
-        std::env::set_var("CLAUDE_TASKBAR_DIR", p.parent().unwrap());
         let mut c = c;
         assert!(install(&p, &mut c).is_err());
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "{ not json");

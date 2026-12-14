@@ -1,5 +1,6 @@
-//! Merges the widget's hooks into Claude Code's settings.json without touching anything else.
+//! Merges the widget's hooks into Claude Code and Codex hook files without touching anything else.
 //! Safety order: validate -> backup -> write tmp -> re-parse and verify -> recheck original -> rename.
+use crate::model::Source;
 use serde_json::{json, Map, Value};
 use std::fmt;
 use std::fs;
@@ -8,8 +9,15 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub struct InstallPlan { pub port: u16, pub token: String, pub exe: PathBuf }
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Report { pub changed: bool, pub backup: Option<PathBuf>, pub events: Vec<String> }
+impl Report {
+    pub(crate) fn merge(&mut self, other: Report) {
+        self.changed |= other.changed;
+        self.backup = self.backup.take().or(other.backup);
+        self.events.extend(other.events);
+    }
+}
 #[derive(Debug, PartialEq)]
 pub enum InstallStatus { NotInstalled, Installed, Partial(Vec<String>), PortOrTokenStale }
 #[derive(Debug)]
@@ -18,9 +26,9 @@ impl From<io::Error> for InstallError { fn from(e: io::Error) -> Self { InstallE
 impl fmt::Display for InstallError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            Self::Invalid(s) => write!(f, "settings.json not understood: {s}"),
+            Self::Invalid(s) => write!(f, "hook file not understood: {s}"),
             Self::Io(e) => write!(f, "{e}"),
-            Self::Conflict => f.write_str("settings.json changed while installing"),
+            Self::Conflict => f.write_str("hook file changed while installing"),
             Self::Verify(s) => write!(f, "verification failed: {s}"),
         }
     }
@@ -33,9 +41,13 @@ const HTTP_EVENTS: [(&str, bool); 13] = [
     ("SubagentStop", false), ("Stop", false), ("StopFailure", false), ("Interrupt", false), ("SessionEnd", false),
 ];
 
-fn desired(event: &str, plan: &InstallPlan) -> (Option<&'static str>, Value) {
-    if event == "SessionStart" {
-        let cmd = format!("\"{}\" --hook", plan.exe.display());
+const CODEX_EVENTS: [&str; 8] = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest",
+    "PostToolUse", "Stop", "Interrupt", "SessionEnd"];
+
+fn desired(event: &str, plan: &InstallPlan, source: Source) -> (Option<&'static str>, Value) {
+    if source == Source::Codex || event == "SessionStart" {
+        let extra = if source == Source::Codex { " --codex" } else { "" };
+        let cmd = format!("\"{}\" --hook{extra}", plan.exe.display());
         return (None, json!({ "type": "command", "command": cmd, "timeout": 2 }));
     }
     let matcher = HTTP_EVENTS.iter().find(|e| e.0 == event).and_then(|e| e.1.then_some("*"));
@@ -44,13 +56,14 @@ fn desired(event: &str, plan: &InstallPlan) -> (Option<&'static str>, Value) {
         "headers": { "X-Taskbar-Token": plan.token } }))
 }
 
-fn all_events() -> impl Iterator<Item = &'static str> {
+fn all_events(source: Source) -> impl Iterator<Item = &'static str> {
     std::iter::once("SessionStart").chain(HTTP_EVENTS.iter().map(|e| e.0))
+        .filter(move |ev| source == Source::Claude || CODEX_EVENTS.contains(ev))
 }
 
-fn is_ours(h: &Value) -> bool {
+fn is_ours(h: &Value, source: Source) -> bool {
     match h.get("type").and_then(Value::as_str) {
-        Some("http") => h.get("url").and_then(Value::as_str).is_some_and(|u| {
+        Some("http") if source == Source::Claude => h.get("url").and_then(Value::as_str).is_some_and(|u| {
             let Some(rest) = u.strip_prefix("http://127.0.0.1:") else { return false };
             let Some((port, tail)) = rest.split_once("/h") else { return false };
             // `/h` (current) or `/h/<32 hex>` (older installs)
@@ -59,9 +72,11 @@ fn is_ours(h: &Value) -> bool {
         }),
         Some("command") => h.get("command").and_then(Value::as_str).is_some_and(|c| {
             // `"<path>\claude-taskbar.exe" --hook`; underscores tolerated so cargo's test binaries count too
-            let Some(exe) = c.trim_end().strip_suffix(" --hook") else { return false };
+            let cmd = c.trim_end();
+            let Some(exe) = cmd.strip_suffix(" --hook").or_else(|| cmd.strip_suffix(" --hook --codex")) else { return false };
             let file = exe.trim_matches('"').rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase().replace('_', "-");
-            file.starts_with("claude-taskbar") && file.ends_with(".exe")
+            file == "claude-taskbar.exe" || file.strip_prefix("claude-taskbar-").and_then(|s| s.strip_suffix(".exe"))
+                .is_some_and(|hash| hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
         }),
         _ => false,
     }
@@ -71,15 +86,18 @@ fn handlers(group: &Value) -> &[Value] {
     group.get("hooks").and_then(Value::as_array).map_or(&[], Vec::as_slice)
 }
 
-fn count_ours(arr: &[Value]) -> usize { arr.iter().flat_map(|g| handlers(g)).filter(|h| is_ours(h)).count() }
+fn current(arr: &[Value], source: Source, matcher: Option<&str>, handler: &Value) -> bool {
+    arr.iter().flat_map(|g| handlers(g)).filter(|h| is_ours(h, source)).count() == 1
+        && arr.iter().any(|g| handlers(g).contains(handler) && g.get("matcher").and_then(Value::as_str) == matcher)
+}
 
 /// Removes our handlers from `arr`, dropping groups that only became empty because of us. True if any removed.
-fn strip_ours(arr: &mut Vec<Value>) -> bool {
+fn strip_ours(arr: &mut Vec<Value>, source: Source) -> bool {
     let mut removed = false;
     arr.retain_mut(|g| {
         let Some(hs) = g.get_mut("hooks").and_then(Value::as_array_mut) else { return true };
         let n = hs.len();
-        hs.retain(|h| !is_ours(h));
+        hs.retain(|h| !is_ours(h, source));
         if hs.len() == n { return true; }
         removed = true;
         !hs.is_empty()
@@ -132,10 +150,10 @@ fn serialize(root: &Map<String, Value>, indent: &[u8], newline: bool) -> Vec<u8>
     out
 }
 
-fn foreign_handlers(root: &Map<String, Value>) -> Vec<(String, Value)> {
+fn foreign_handlers(root: &Map<String, Value>, source: Source) -> Vec<(String, Value)> {
     let Some(hooks) = root.get("hooks").and_then(Value::as_object) else { return vec![] };
     hooks.iter().flat_map(|(ev, arr)| {
-        arr.as_array().into_iter().flatten().flat_map(|g| handlers(g)).filter(|h| !is_ours(h)).map(move |h| (ev.clone(), h.clone()))
+        arr.as_array().into_iter().flatten().flat_map(|g| handlers(g)).filter(|h| !is_ours(h, source)).map(move |h| (ev.clone(), h.clone()))
     }).collect()
 }
 
@@ -178,14 +196,14 @@ fn backup(path: &Path, raw: &[u8]) -> Result<PathBuf, InstallError> {
 }
 
 /// Applies `edit` to a fresh read of the file and replaces it safely. `edit` returns the touched events.
-fn commit(path: &Path, edit: &dyn Fn(&mut Map<String, Value>) -> Vec<String>) -> Result<Report, InstallError> {
+fn commit(path: &Path, source: Source, edit: &dyn Fn(&mut Map<String, Value>) -> Vec<String>) -> Result<Report, InstallError> {
     for attempt in 0..2 {
         let l = load(path)?;
         let mut new_root = l.root.clone();
         let events = edit(&mut new_root);
         if new_root == l.root { return Ok(Report { changed: false, backup: None, events: vec![] }); }
 
-        let tmp = path.with_file_name("settings.json.claude-taskbar.tmp");
+        let tmp = path.with_extension("json.claude-taskbar.tmp");
         let result = (|| -> Result<Option<PathBuf>, InstallError> {
             if let Some(d) = path.parent() { fs::create_dir_all(d)?; }
             let bytes = serialize(&new_root, &l.indent, l.newline);
@@ -200,7 +218,7 @@ fn commit(path: &Path, edit: &dyn Fn(&mut Map<String, Value>) -> Vec<String>) ->
                 || l.root.keys().any(|k| k != "hooks" && !back.contains_key(k)) {
                 return Err(InstallError::Verify("non-hooks keys differ".into()));
             }
-            if foreign_handlers(back) != foreign_handlers(&l.root) {
+            if foreign_handlers(back, source) != foreign_handlers(&l.root, source) {
                 return Err(InstallError::Verify("foreign hooks differ".into()));
             }
             let now = fs::metadata(path).ok().and_then(|m| Some((m.len(), m.modified().ok()?)));
@@ -219,16 +237,18 @@ fn commit(path: &Path, edit: &dyn Fn(&mut Map<String, Value>) -> Vec<String>) ->
 }
 
 pub fn install(settings: &Path, plan: &InstallPlan) -> Result<Report, InstallError> {
-    commit(settings, &|root| {
+    install_for(settings, plan, Source::Claude)
+}
+
+pub(crate) fn install_for(settings: &Path, plan: &InstallPlan, source: Source) -> Result<Report, InstallError> {
+    commit(settings, source, &|root| {
         let hooks = root.entry("hooks").or_insert_with(|| Value::Object(Map::new())).as_object_mut().unwrap();
         let mut touched = vec![];
-        for ev in all_events() {
-            let (matcher, handler) = desired(ev, plan);
+        for ev in all_events(source) {
+            let (matcher, handler) = desired(ev, plan, source);
             let arr = hooks.entry(ev).or_insert_with(|| json!([])).as_array_mut().unwrap();
-            let ok = count_ours(arr) == 1 && arr.iter().any(|g| handlers(g).contains(&handler)
-                && g.get("matcher").and_then(Value::as_str) == matcher);
-            if ok { continue; }
-            strip_ours(arr);
+            if current(arr, source, matcher, &handler) { continue; }
+            strip_ours(arr, source);
             let mut g = Map::new();
             if let Some(m) = matcher { g.insert("matcher".into(), json!(m)); }
             g.insert("hooks".into(), json!([handler]));
@@ -240,11 +260,15 @@ pub fn install(settings: &Path, plan: &InstallPlan) -> Result<Report, InstallErr
 }
 
 pub fn uninstall(settings: &Path) -> Result<Report, InstallError> {
-    commit(settings, &|root| {
+    uninstall_for(settings, Source::Claude)
+}
+
+pub(crate) fn uninstall_for(settings: &Path, source: Source) -> Result<Report, InstallError> {
+    commit(settings, source, &|root| {
         let Some(hooks) = root.get_mut("hooks").and_then(Value::as_object_mut) else { return vec![] };
         let mut touched = vec![];
         for (ev, arr) in hooks.iter_mut() {
-            if let Some(a) = arr.as_array_mut() { if strip_ours(a) { touched.push(ev.clone()); } }
+            if let Some(a) = arr.as_array_mut() { if strip_ours(a, source) { touched.push(ev.clone()); } }
         }
         // shortcut: an event array or `hooks` object that was already empty before us is dropped too
         for ev in &touched { if hooks.get(ev).and_then(Value::as_array).is_some_and(Vec::is_empty) { hooks.remove(ev); } }
@@ -254,15 +278,20 @@ pub fn uninstall(settings: &Path) -> Result<Report, InstallError> {
 }
 
 pub fn status(settings: &Path, plan: &InstallPlan) -> Result<InstallStatus, InstallError> {
+    status_for(settings, plan, Source::Claude)
+}
+
+pub(crate) fn status_for(settings: &Path, plan: &InstallPlan, source: Source) -> Result<InstallStatus, InstallError> {
     let l = load(settings)?;
     let hooks = l.root.get("hooks").and_then(Value::as_object);
     let (mut any, mut stale, mut missing) = (false, false, vec![]);
-    for ev in all_events() {
+    for ev in all_events(source) {
         let arr = hooks.and_then(|h| h.get(ev)).and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
-        let ours: Vec<&Value> = arr.iter().flat_map(|g| handlers(g)).filter(|h| is_ours(h)).collect();
-        any |= !ours.is_empty();
-        if ours.is_empty() { missing.push(ev.to_string()); }
-        else if ours.iter().any(|h| **h != desired(ev, plan).1) { stale = true; }
+        if arr.iter().flat_map(handlers).any(|h| is_ours(h, source)) {
+            any = true;
+            let (matcher, handler) = desired(ev, plan, source);
+            stale |= !current(arr, source, matcher, &handler);
+        } else { missing.push(ev.to_string()); }
     }
     Ok(if !any { InstallStatus::NotInstalled } else if stale { InstallStatus::PortOrTokenStale }
        else if !missing.is_empty() { InstallStatus::Partial(missing) } else { InstallStatus::Installed })

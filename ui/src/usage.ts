@@ -1,5 +1,5 @@
 // Pure formatting for the usage meter (strip text and tooltip).
-import type { UsageView, UsageWindow } from './contract';
+import type { CodexUsage, Snapshot, UsageView, UsageWindow } from './contract';
 
 export interface Meter {
   na: boolean; pct: number; level: '' | 'warn' | 'crit';
@@ -28,6 +28,19 @@ const WHY: Record<string, string> = {
 
 function limit(label: string, w: UsageWindow | null, when: (ms: number) => string) {
   return w ? `${label}: ${w.pct}% used${w.resetsAtMs ? `, resets ${when(w.resetsAtMs)}` : ''}` : '';
+}
+
+export function recentCodex(snap: Snapshot | null, now: number) {
+  const u = snap?.codexUsage;
+  return u && u.observedAtMs <= now && now - u.observedAtMs < 5 * 3600_000 ? u : null;
+}
+
+export function codexTip(u: CodexUsage, now: number) {
+  return [
+    limit('5-hour limit', u.fiveHour, clock) || '5-hour limit: N/A',
+    limit('Weekly limit', u.sevenDay, day) || 'Weekly limit: N/A',
+    `as of ${Math.floor((now - u.observedAtMs) / 60000)}m ago`,
+  ].join('\n');
 }
 
 export function meter(u: UsageView, now: number): Meter {

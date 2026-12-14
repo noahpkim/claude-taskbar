@@ -19,7 +19,7 @@ impl Tray {
             HooksState::NotInstalled => format!("claude-taskbar: {text}. Right-click to install."),
             _ => format!("claude-taskbar: {text}"),
         }));
-        let _ = self.install.set_text(if *hooks == HooksState::Outdated { "Repair Claude Code hooks" } else { "Install Claude Code hooks" });
+        let _ = self.install.set_text(if *hooks == HooksState::Outdated { "Repair hooks" } else { "Install hooks" });
         let _ = self.install.set_enabled(*hooks != HooksState::Installed);
         let _ = self.uninstall.set_enabled(*hooks != HooksState::NotInstalled);
     }
@@ -27,7 +27,7 @@ impl Tray {
 
 pub fn init(app: &AppHandle, ctx: Arc<Ctx>, hooks: HooksState, note: Option<String>) -> tauri::Result<Tray> {
     let status = MenuItem::with_id(app, "status", "", false, None::<&str>)?;
-    let install = MenuItem::with_id(app, "install", "Install Claude Code hooks", true, None::<&str>)?;
+    let install = MenuItem::with_id(app, "install", "Install hooks", true, None::<&str>)?;
     let uninstall = MenuItem::with_id(app, "uninstall", "Uninstall hooks", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;

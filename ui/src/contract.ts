@@ -2,7 +2,9 @@
 export type AgentState = 'typing'|'searching'|'running'|'thinking'|'needs-permission'|'done'|'asleep'|'stale'|'error';
 export interface ToolView { name: string; target: string | null }
 export interface SubagentView { id: string; type: string; state: AgentState; tool: ToolView | null; startedAtMs: number; label: string | null }
+export type SessionSource = 'claude' | 'codex';
 export interface SessionView {
+  source: SessionSource;
   id: string; project: string; cwd: string;
   state: AgentState;
   ownState: AgentState; childNeedsYou: boolean; needsInput: boolean;
@@ -19,6 +21,10 @@ export interface SessionView {
   subagents: SubagentView[];
 }
 export interface UsageWindow { pct: number; precise: number; resetsAtMs: number | null }
+export interface CodexUsage {
+  fiveHour: UsageWindow | null; sevenDay: UsageWindow | null;
+  observedAtMs: number;
+}
 export interface UsageView {
   status: 'ok' | 'stale' | 'unavailable';
   reason: null | 'no-token' | 'expired' | 'rate-limited' | 'network' | 'bad-response';
@@ -33,6 +39,7 @@ export interface Snapshot {
   dock: Dock;
   v: 1; seq: number;
   sessions: SessionView[];
+  codexUsage: CodexUsage | null;
   usage: UsageView; sweat: boolean; sounds: boolean;
   theme: 'dark' | 'light';
   visible: boolean;

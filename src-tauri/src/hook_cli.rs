@@ -1,6 +1,6 @@
-//! `--hook` mode (SessionStart command hook): read the payload from stdin, add process-ancestry and
+//! Read hook JSON from stdin. For SessionStart, add process-ancestry and
 //! window info, forward to the running app. Never prints, never fails, never blocks for long.
-use crate::{config, facts};
+use crate::{config, facts, model::Source};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -169,13 +169,17 @@ fn launch_key(session_id: &str) -> Option<String> {
 }
 
 /// Click-time fallback for sessions whose window was never recorded (started before the widget):
-/// the one claude.exe whose working folder is the session's launch folder (hook `cwd` follows `cd`, the
+/// the one agent process whose working folder is the session's launch folder (hook `cwd` follows `cd`, the
 /// process doesn't), else its current cwd; then the window hosting it. Returns (window_pid, hwnd).
 /// shortcut: two sessions launched in the same folder are ambiguous and return None; match on more if that bites.
-pub fn find_window_for_session(session_id: &str, cwd: &str) -> Option<(u32, isize)> {
-    let (want, key) = (norm(cwd), launch_key(session_id));
+pub fn find_window_for_session(session_id: &str, cwd: &str, source: Source) -> Option<(u32, isize)> {
+    let want = norm(cwd);
+    let (exe, key) = match source {
+        Source::Claude => ("claude.exe", launch_key(session_id)),
+        Source::Codex => ("codex.exe", None),
+    };
     let procs = sys::processes();
-    let mut hits = procs.iter().filter(|p| p.name.eq_ignore_ascii_case("claude.exe")).filter(|p| {
+    let mut hits = procs.iter().filter(|p| p.name.eq_ignore_ascii_case(exe)).filter(|p| {
         sys::process_cwd(p.pid).is_some_and(|c| key.as_deref() == Some(folder_key(&c).as_str()) || (!want.is_empty() && norm(&c) == want))
     });
     let p = hits.next()?;
@@ -199,9 +203,9 @@ pub fn ancestry(procs: &[Proc], start: u32) -> Vec<Proc> {
     chain
 }
 
-/// (claude_pid, window_pid, hwnd) for the chain; claude = first claude.exe/node.exe else the direct parent.
+/// (claude_pid, window_pid, hwnd) for the chain; claude = first agent process else the direct parent.
 pub fn pick(chain: &[Proc], windows: &[(isize, u32)]) -> (Option<u32>, Option<u32>, Option<isize>) {
-    let claude = chain.iter().find(|p| matches!(p.name.to_ascii_lowercase().as_str(), "claude.exe" | "node.exe"))
+    let claude = chain.iter().find(|p| matches!(p.name.to_ascii_lowercase().as_str(), "claude.exe" | "codex.exe" | "node.exe"))
         .or(chain.first()).map(|p| p.pid);
     let win = chain.iter().find_map(|p| windows.iter().find(|w| w.1 == p.pid).map(|w| (p.pid, w.0)));
     (claude, win.map(|w| w.0), win.map(|w| w.1))
@@ -221,17 +225,28 @@ fn send(addr: SocketAddr, token: &str, body: &[u8]) -> std::io::Result<()> {
 
 fn dbg(m: &str) { if std::env::var_os("CLAUDE_TASKBAR_DEBUG").is_some() { eprintln!("hook: {m}"); } }
 
-fn forward() -> Option<()> {
+fn parse_payload(raw: &[u8], codex: bool) -> Option<Value> {
+    let mut payload: Value = serde_json::from_slice(raw).ok().filter(Value::is_object)?;
+    if codex { payload["source"] = json!("codex"); }
+    Some(payload)
+}
+
+fn forward(codex: bool) -> Option<()> {
     let raw = read_stdin()?;
-    dbg("stdin read");
-    let mut payload: Value = serde_json::from_slice(&raw).ok().filter(Value::is_object)?;
+    if !codex { dbg("stdin read"); }
+    let mut payload = parse_payload(&raw, codex)?;
     let ep: Value = serde_json::from_slice(&std::fs::read(config::dir().join("endpoint.json")).ok()?).ok()?;
     let (port, token, app_pid) = (ep["port"].as_u64()? as u16, ep["token"].as_str()?, ep["pid"].as_u64()? as u32);
-    dbg("endpoint ok");
-    if facts::process_created_ms(app_pid).is_none() { dbg("app dead"); return None; } // app is dead: skip the connect
+    if !codex { dbg("endpoint ok"); }
+    if facts::process_created_ms(app_pid).is_none() { return None; } // app is dead: skip the connect
+    if payload["hook_event_name"] == "SessionStart" { capture(&mut payload); }
+    send(SocketAddr::from(([127, 0, 0, 1], port)), token, payload.to_string().as_bytes()).ok()
+}
+
+fn capture(payload: &mut Value) {
     let procs = sys::processes();
-    let chain = ancestry(&procs, procs.iter().find(|p| p.pid == std::process::id())?.ppid);
-    dbg("chain built");
+    let Some(parent) = procs.iter().find(|p| p.pid == std::process::id()) else { return };
+    let chain = ancestry(&procs, parent.ppid);
     let (claude_pid, mut window_pid, mut hwnd) = pick(&chain, &sys::windows());
     // prefer the console's owner window, but only when it belongs to a process in our chain (the terminal)
     if let Some((h, pid)) = sys::console_owner().filter(|w| chain.iter().any(|p| p.pid == w.1)) { window_pid = Some(pid); hwnd = Some(h); }
@@ -239,18 +254,28 @@ fn forward() -> Option<()> {
         "claude_pid": claude_pid, "claude_created_ms": claude_pid.and_then(facts::process_created_ms),
         "window_pid": window_pid, "hwnd": hwnd,
     });
-    send(SocketAddr::from(([127, 0, 0, 1], port)), token, payload.to_string().as_bytes()).ok()
 }
 
-pub fn run() {
-    let ok = forward().is_some();
-    if !ok && std::env::var_os("CLAUDE_TASKBAR_DEBUG").is_some() { eprintln!("claude-taskbar --hook: not forwarded"); }
+pub fn run(codex: bool) {
+    let ok = forward(codex).is_some();
+    if !codex && !ok && std::env::var_os("CLAUDE_TASKBAR_DEBUG").is_some() { eprintln!("claude-taskbar --hook: not forwarded"); }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     fn p(pid: u32, ppid: u32, name: &str) -> Proc { Proc { pid, ppid, name: name.into() } }
+
+    #[test] fn codex_payload_overrides_startup_source() {
+        let raw = br#"{"source":"startup","hook_event_name":"SessionStart","session_id":"x"}"#;
+        for (flag, source) in [(true, Source::Codex), (false, Source::Claude)] {
+            let payload = parse_payload(raw, flag).unwrap();
+            assert_eq!(crate::model::Hook::parse(&payload).unwrap().unwrap().source, source);
+        }
+        assert!(parse_payload(b"[]", true).is_none());
+        let chain = [p(8, 7, "cmd.exe"), p(7, 6, "Codex.exe"), p(6, 0, "terminal.exe")];
+        assert_eq!(pick(&chain, &[(9, 6)]), (Some(7), Some(6), Some(9)));
+    }
 
     #[test] fn ancestry_stops_at_explorer_and_caps_hops() {
         let procs = [p(1, 0, "System"), p(2, 1, "explorer.exe"), p(3, 2, "WindowsTerminal.exe"), p(4, 3, "pwsh.exe"), p(5, 4, "claude.exe"), p(6, 5, "hook.exe")];
@@ -274,7 +299,7 @@ mod live {
     #[test] #[ignore]
     fn finds_window_for_session() {
         let (id, cwd) = (std::env::var("SID").unwrap_or_default(), std::env::var("CWD").unwrap_or_default());
-        println!("sid={id} cwd={cwd} -> {:?}", super::find_window_for_session(&id, &cwd));
+        println!("sid={id} cwd={cwd} -> {:?}", super::find_window_for_session(&id, &cwd, super::Source::Claude));
     }
     #[test]
     fn folder_key_matches_claude_code_naming() {

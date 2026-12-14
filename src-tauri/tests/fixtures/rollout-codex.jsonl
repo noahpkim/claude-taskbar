@@ -1,0 +1,4 @@
+{"timestamp":"2023-11-14T22:13:19Z","type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"window_minutes":300,"used_percent":1}}}}
+{"timestamp":"2023-11-14T22:13:20.123Z","type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"window_minutes":300,"used_percent":42.7,"resets_at":1700001000},"secondary":{"window_minutes":10080,"used_percent":19,"resets_at":1700100000}}}}
+{"timestamp":"2023-11-14T22:13:21Z","type":"event_msg","payload":{"type":"token_count","rate_limits":null}}
+{"type":"event_msg","payload":{"type":"token_count"

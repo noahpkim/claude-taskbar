@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { CardRequest, Snapshot, Stats } from './contract';
 import { cardHtml } from './cardView';
+import { recentCodex } from './usage';
 import { statsHtml } from './statsView';
 
 const root = document.getElementById('card')!;
@@ -35,7 +36,7 @@ function draw() {
   let html = '';
   if (req?.kind === 'stats') {
     refreshStats();
-    if (stats) html = statsHtml(stats, snap?.usage); // stale numbers beat an empty card; refreshed when they arrive
+    if (stats) html = statsHtml(stats, snap?.usage, recentCodex(snap, Date.now())); // stale numbers beat an empty card; refreshed when they arrive
   } else {
     const s = req?.kind === 'agent' && snap?.sessions.find(x => x.id === req!.sessionId);
     if (s) {

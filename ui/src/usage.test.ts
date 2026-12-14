@@ -1,14 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import fixture from '../../src-tauri/tests/fixtures/snapshot.example.json';
 import type { Snapshot, Stats, UsageView } from './contract';
-import { fmtDuration, meter } from './usage';
+import { codexTip, fmtDuration, meter, recentCodex } from './usage';
 import { cardHtml, subagentName, subagentNames } from './cardView';
 import { statsHtml } from './statsView';
 
 const snap = fixture as unknown as Snapshot;
 const now = snap.usage.fetchedAtMs!;
+const codexUsage = { ...snap.usage, observedAtMs: now };
 
 describe('usage meter', () => {
+  it('shows Codex only for observations in the last five hours', () => {
+    const s = { ...snap, codexUsage };
+    expect(recentCodex({ ...snap, codexUsage: null }, now)).toBeNull();
+    expect(recentCodex(s, now - 1)).toBeNull();
+    expect(recentCodex(s, now)).toBe(codexUsage);
+    expect(recentCodex(s, now + 5 * 3600_000 - 1)).toBe(codexUsage);
+    expect(recentCodex(s, now + 5 * 3600_000)).toBeNull();
+    expect(codexTip(codexUsage, now + 120_000)).toMatch(/42% used, resets .+\nWeekly limit: 18% used, resets .+\nas of 2m ago/);
+  });
   it('formats the countdown and ticks down with the clock', () => {
     expect(fmtDuration(72 * 60_000)).toBe('1h 12m');
     expect(fmtDuration(26 * 3600_000)).toBe('1d 2h');
@@ -41,6 +51,12 @@ describe('usage meter', () => {
 });
 
 describe('hover card', () => {
+  it('labels Codex sessions and uses their minis', () => {
+    const session = { ...snap.sessions[0], source: 'codex' as const };
+    const h = cardHtml(session, now, 1);
+    expect(h).toContain('>Codex</small>');
+    expect(h).toContain('sprites/codex/mini-working.png');
+  });
   it('shows project, pending tool, elapsed, subagents; no context row when unknown', () => {
     const h = cardHtml(snap.sessions[0], snap.sessions[0].lastEventAtMs, 2);
     expect(h).toContain('api-server');
@@ -78,6 +94,10 @@ describe('stats popover', () => {
     estCostUsd: 11.456, daily: [2_100_000, 3_400_000, 0, 1_200_000, 5_600_000, 4_300_000, 3_800_000], weekTokens: 20_400_000, weekEstCostUsd: 61.84,
     streakDays: 12, unpricedModels: [], priceTableVersion: 'x', computing: false, bySession: {},
   };
+  it('includes both Codex windows when available', () => {
+    expect(statsHtml(stats, snap.usage, codexUsage)).toMatch(/Codex.*5h 42%.*weekly 18%/);
+    expect(statsHtml(stats, snap.usage)).not.toContain('Codex');
+  });
   it('renders today, seven day bars (today highlighted, titled), and the week totals', () => {
     const h = statsHtml(stats);
     expect(h).toContain('<b>7</b><span>sessions</span>');

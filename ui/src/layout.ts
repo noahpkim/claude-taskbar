@@ -1,13 +1,14 @@
 // Pure layout: urgency order, stable slots, 5-slot cut, "+N", collapse order (c1..c4).
+import { recentCodex } from './usage';
 import { ctxStage } from './heat';
 import type { AgentState, SessionView, Snapshot, SubagentView } from './contract';
 
 export const MAX_SLOTS = 5;
 export type MiniKind = 'asleep' | 'working' | 'thinking' | 'needs-permission' | 'done';
-export interface Slot { id: string; project: string; acc: number; ctx: number; hot: boolean; state: AgentState; chip: boolean; amber: boolean; minis: MiniKind[]; miniCount: number; childDot: boolean; sweat: boolean; unseen: boolean; waitingSinceMs: number | null; reaction: SessionView['reaction']; width: number }
+export interface Slot { source: SessionView['source']; id: string; project: string; acc: number; ctx: number; hot: boolean; state: AgentState; chip: boolean; amber: boolean; minis: MiniKind[]; miniCount: number; childDot: boolean; sweat: boolean; unseen: boolean; waitingSinceMs: number | null; reaction: SessionView['reaction']; width: number }
 export interface Layout {
   slots: Slot[]; more: { count: number; needsYou: boolean } | null;
-  foldMinis: boolean; hideReset: boolean; hideTimer: boolean; meterOnly: boolean; width: number; accs: Map<string, number>;
+  showCodex: boolean; foldMinis: boolean; hideReset: boolean; hideTimer: boolean; meterOnly: boolean; width: number; accs: Map<string, number>;
 }
 
 const RANK: Record<AgentState, number> = {
@@ -24,7 +25,7 @@ export function order(sessions: SessionView[], prev: string[] = []): SessionView
   return [...sessions].sort((a, b) => (pos(a.id) - pos(b.id)) || (a.startedAtMs - b.startedAtMs));
 }
 
-const METER = 95, METER_COMPACT = 52, PAD = 12, GAP = 16, SLOT_GAP = 10, MORE = 28, BADGE = 24, SLOT_PAD = 8, MINI_GAP = 2;
+const CODEX = 72 + 8, METER = 95, METER_COMPACT = 52, PAD = 12, GAP = 16, SLOT_GAP = 10, MORE = 28, BADGE = 24, SLOT_PAD = 8, MINI_GAP = 2;
 /** A single subagent always shows its own mini; the count badge is for two or more. */
 export const folds = (miniCount: number, foldMinis: boolean) => foldMinis && miniCount >= 2;
 
@@ -80,25 +81,26 @@ export function sharedAccessory(sessions: SessionView[], project: string): numbe
   return assignAccessories(sessions).get(project) ?? 0;
 }
 
-export function buildLayout(snap: Snapshot, prev: string[] = [], prevAcc?: Map<string, number>, overrides: Record<string, string> = {}): Layout {
+export function buildLayout(snap: Snapshot, prev: string[] = [], prevAcc?: Map<string, number>, overrides: Record<string, string> = {}, now = Date.now()): Layout {
   const sorted = order(snap.sessions, prev);
   const accs = assignAccessories(snap.sessions, prevAcc, overrides);
   const toSlot = (s: SessionView): Slot => ({
-    id: s.id, project: s.project, acc: accs.get(s.project) ?? 0, ctx: ctxStage(s.contextPct), hot: s.burnHot, state: s.state, chip: s.state === 'needs-permission',
+    source: s.source, id: s.id, project: s.project, acc: accs.get(s.project) ?? 0, ctx: ctxStage(s.contextPct), hot: s.burnHot, state: s.state, chip: s.state === 'needs-permission',
     amber: s.state === 'needs-permission' || s.childNeedsYou,
     minis: s.subagents.slice(0, 4).map((a: SubagentView) => miniKind(a.state)), miniCount: s.subagents.length,
     childDot: s.childNeedsYou && s.state !== 'needs-permission',
     sweat: snap.sweat && ['typing', 'searching', 'running', 'thinking'].includes(s.state),
     unseen: s.unseenDone && (s.state === 'done' || s.state === 'asleep'), waitingSinceMs: s.state === 'needs-permission' ? s.waitingSinceMs : null, reaction: s.reaction, width: 32,
   });
-  const empty: Slot = { id: '', project: '', acc: 0, ctx: 0, hot: false, state: 'asleep', chip: false, amber: false, minis: [], miniCount: 0, childDot: false, sweat: false, unseen: false, waitingSinceMs: null, reaction: null, width: 32 };
+  const empty: Slot = { source: 'claude', id: '', project: '', acc: 0, ctx: 0, hot: false, state: 'asleep', chip: false, amber: false, minis: [], miniCount: 0, childDot: false, sweat: false, unseen: false, waitingSinceMs: null, reaction: null, width: 32 };
   const all = sorted.length ? sorted.map(toSlot) : [empty];
-  // steps: 0 full, 1 fold minis, 2 also compact meter, 3+ fewer slots
-  const lv = [[false, false], [true, false], [true, true]];
+  const codex = recentCodex(snap, now);
+  const lastMeterStep = codex ? 3 : 2;
   let shown = Math.min(MAX_SLOTS, all.length);
   for (let step = 0; ; step++) {
-    const [foldMinis, hideReset] = lv[Math.min(step, 2)];
-    if (step > 2) shown--; // c4: fold lowest urgency into +N
+    const foldMinis = step >= 1, hideReset = step >= 2;
+    const showCodex = !!codex && step < lastMeterStep;
+    if (step > lastMeterStep) shown--; // c4: fold lowest urgency into +N
     // urgency only picks WHICH slots stay visible (needs-you never folds into +N); they keep their stable order
     const urg = (s: Slot) => (s.amber ? -1 : RANK[s.state]);
     const keep = new Set([...all.keys()].sort((i, j) => urg(all[i]) - urg(all[j]) || i - j).slice(0, Math.max(shown, 1)));
@@ -106,18 +108,18 @@ export function buildLayout(snap: Snapshot, prev: string[] = [], prevAcc?: Map<s
     const slots = vis.map(s => ({ ...s, width: baseWidth(s, foldMinis) }));
     const hidden = all.filter((_, i) => !keep.has(i));
     const more = hidden.length ? { count: hidden.length, needsYou: hidden.some(s => s.amber) } : null;
-    const contentWidth = PAD + (hideReset ? METER_COMPACT : METER) + GAP + slots.reduce((w, s) => w + s.width, 0)
+    const contentWidth = PAD + (showCodex ? CODEX : 0) + (hideReset ? METER_COMPACT : METER) + GAP + slots.reduce((w, s) => w + s.width, 0)
       + SLOT_GAP * (slots.length - 1);
     const width = contentWidth + (more ? SLOT_GAP + MORE : 0);
-    if (width <= snap.budgetPx) return { slots, more, foldMinis, hideReset, hideTimer: step >= 2, meterOnly: false, width, accs };
-    if (step >= 2 && slots.length === 1) {
+    if (width <= snap.budgetPx) return { showCodex, slots, more, foldMinis, hideReset, hideTimer: step >= 2, meterOnly: false, width, accs };
+    if (step >= lastMeterStep && slots.length === 1) {
       // Keep the last Pip until even dropping the overflow chip won't make room.
       if (contentWidth <= snap.budgetPx) {
-        return { slots, more: null, foldMinis, hideReset, hideTimer: true, meterOnly: false, width: contentWidth, accs };
+        return { showCodex, slots, more: null, foldMinis, hideReset, hideTimer: true, meterOnly: false, width: contentWidth, accs };
       }
       const full = PAD + METER <= snap.budgetPx;
-      return { slots: [], more: null, foldMinis, hideReset: !full, hideTimer: true, meterOnly: true, width: full ? PAD + METER : Math.min(PAD + METER_COMPACT, snap.budgetPx), accs };
+      return { showCodex, slots: [], more: null, foldMinis, hideReset: !full, hideTimer: true, meterOnly: true, width: full ? PAD + METER : Math.min(PAD + METER_COMPACT, snap.budgetPx), accs };
     }
   }
 }
-export const STATS_CARD = { width: 300, height: 250 };
+export const STATS_CARD = { width: 300, height: 304 };

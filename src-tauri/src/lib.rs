@@ -14,6 +14,7 @@ pub mod hook_cli;
 pub mod facts;
 pub mod notify;
 pub mod usage;
+pub mod codex_usage;
 pub mod stats;
 pub mod installer;
 pub mod config;

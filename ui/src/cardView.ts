@@ -4,7 +4,7 @@ import { compact } from './statsView';
 
 export type SessionSpend = Stats['bySession'][string];
 import { ACCESSORIES, miniKind, sharedAccessory } from './layout';
-import { spritePx, sprite } from './render';
+import { spritePx, pipSprite } from './render';
 import { fmtDuration } from './usage';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -39,6 +39,7 @@ export function burnRow(s: SessionView, dpr: number): string {
 }
 
 export function cardHtml(s: SessionView, now: number, dpr: number, spend?: SessionSpend, all: SessionView[] = [s]): string {
+  const { source } = s;
   const need = s.state === 'needs-permission';
   const live = !['asleep', 'done', 'stale'].includes(s.state);
   const turn = live && !s.adopted ? ` · ${fmtDuration(now - (s.turnStartedAtMs ?? s.startedAtMs))}` : '';
@@ -46,9 +47,9 @@ export function cardHtml(s: SessionView, now: number, dpr: number, spend?: Sessi
   const meta = s.adopted ? 'started before widget · elapsed unknown'
     : [s.contextPct != null ? `context ${s.contextPct}%` : '', s.cacheHitPct != null ? `cache ${s.cacheHitPct}%` : '', `started ${clock(s.startedAtMs)}`].filter(Boolean).join(' · ');
   const names = subagentNames(s.subagents.slice(0, 6));
-  const subs = s.subagents.slice(0, 6).map((a, i) => `${sprite(`mini-${miniKind(a.state)}`, 14, dpr)}<span class="t" title="${esc(names[i])}">${esc(names[i])}</span><span class="s">${LABEL[a.state]}</span><span class="e">${mmss(now - a.startedAtMs)}</span>`).join('');
+  const subs = s.subagents.slice(0, 6).map((a, i) => `${pipSprite(`mini-${miniKind(a.state)}`, 14, dpr, source)}<span class="t" title="${esc(names[i])}">${esc(names[i])}</span><span class="s">${LABEL[a.state]}</span><span class="e">${mmss(now - a.startedAtMs)}</span>`).join('');
   const hint = need ? 'Click to answer in the terminal' : s.canFocus ? 'Click to open this terminal' : 'Click to look for this terminal (best effort)';
-  return `<div class="hd"><b><i class="ai" style="--px:${spritePx(12, dpr)}px;background-image:url(sprites/acc/icon-${ACCESSORIES[sharedAccessory(all, s.project)]}.png)"></i>${esc(s.project)}</b><span class="st${need ? ' need' : ''}">${LABEL[s.state]}${turn}</span></div>`
+  return `<div class="hd"><b><i class="ai" style="--px:${spritePx(12, dpr)}px;background-image:url(sprites/acc/icon-${ACCESSORIES[sharedAccessory(all, s.project)]}.png)"></i><span class="project">${esc(s.project)}</span>${source === 'codex' ? '<small class="codex">Codex</small>' : ''}</b><span class="st${need ? ' need' : ''}">${LABEL[s.state]}${turn}</span></div>`
     + (tool ? `<div class="tool" title="${esc(tool)}">${esc(tool)}</div>` : '')
     + `<div class="meta">${meta}</div>`
     + burnRow(s, dpr)

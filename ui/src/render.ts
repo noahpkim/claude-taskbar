@@ -2,7 +2,7 @@
 import type { Snapshot, UsageView } from './contract';
 import { ACCESSORIES, buildLayout, folds, publishAccessories, type MiniKind, type Slot } from './layout';
 import { heatStep } from './heat';
-import { meter } from './usage';
+import { codexTip, meter, recentCodex } from './usage';
 import { activeReaction, waitLabel } from './reactions';
 
 const FRAMES: Record<string, [number, number]> = { // [frames, fps] from design/sprites/states.json
@@ -23,9 +23,16 @@ export function sprite(name: string, base: number, dpr: number, cls = '', file =
 /** The session's accessory as a second layer over a base sprite (same box, same animation). */
 export const accessory = (acc: number, name: string, base: number, dpr: number) =>
   sprite(name, base, dpr, 'ov', `acc/${ACCESSORIES[acc]}-${name}`);
-const mini = (k: MiniKind, dpr: number, acc: number | null, ctx: number, heat: number) =>
-  `<span class="mw">${sprite(`mini-${k}`, 14, dpr, '', heat ? `tint/tint${heat}-mini-${k}` : `mini-${k}`)}`
-  + (ctx ? sprite(`mini-${k}`, 14, dpr, 'ov', `ctx/pack${ctx}-mini-${k}`) : '')
+
+export function pipSprite(name: string, base: number, dpr: number, source: Slot['source'], heat = 0) {
+  const tint = heat && name !== 'stale' ? `tint${heat}-` : '';
+  const folder = source === 'codex' ? 'codex/' : tint ? 'tint/' : '';
+  return sprite(name, base, dpr, '', folder + tint + name);
+}
+
+const mini = (k: MiniKind, dpr: number, acc: number | null, s: Slot, heat: number) =>
+  `<span class="mw">${pipSprite(`mini-${k}`, 14, dpr, s.source, heat)}`
+  + (s.ctx ? sprite(`mini-${k}`, 14, dpr, 'ov', `ctx/pack${s.ctx}-mini-${k}`) : '')
   + (acc == null ? '' : accessory(acc, `mini-${k}`, 14, dpr)) + '</span>';
 
 function meterHtml(u: UsageView, hideReset: boolean, now: number) {
@@ -38,7 +45,7 @@ function meterHtml(u: UsageView, hideReset: boolean, now: number) {
 const PANT_STATES = new Set(['asleep', 'done', 'error', 'needs-permission', 'running', 'searching', 'thinking', 'typing']);
 function mainSprite(s: Slot, acc: number | null, o: { dpr: number; heat: number; react: string | null }) {
   const { dpr, heat } = o, st = s.state;
-  const base = sprite(st, 24, dpr, '', heat && st !== 'stale' ? `tint/tint${heat}-${st}` : st);
+  const base = pipSprite(st, 24, dpr, s.source, heat);
   const pack = s.ctx ? sprite(st, 24, dpr, 'ov', `ctx/pack${s.ctx}-${st}`) : '';
   const hat = acc == null ? '' : accessory(acc, st, 24, dpr);
   const sign = s.unseen ? sprite(`sign-${st}`, 24, dpr, 'ov', `seen/sign-${st}`) : '';
@@ -53,11 +60,11 @@ function mainSprite(s: Slot, acc: number | null, o: { dpr: number; heat: number;
 
 function slotHtml(s: Slot, o: { foldMinis: boolean; dpr: number; heat: number; now: number; hideTimer: boolean; react: string | null }) {
   const acc = s.id ? s.acc : null; // the empty placeholder wears nothing
-  const m = (k: MiniKind) => mini(k, o.dpr, acc, s.ctx, o.heat);
+  const m = (k: MiniKind) => mini(k, o.dpr, acc, s, o.heat);
   const dot = s.childDot ? '<i class="dot"></i>' : '';
   const wait = o.hideTimer ? '' : waitLabel(s.waitingSinceMs, o.now);
   const minis = !s.miniCount ? '' : folds(s.miniCount, o.foldMinis) ? `<span class="badge" title="${s.miniCount} subagents">${m('working')}${s.miniCount}</span>` : `<div class="minis">${s.minis.map(m).join('')}</div>`;
-  return `<div class="ag${s.chip ? ' need' : ''}${wait ? ' hasw' : ''}" style="width:${s.width}px" data-id="${esc(s.id)}"${s.id ? '' : ' title="No Claude Code sessions running"'}><div class="row1"><div class="pw">${mainSprite(s, acc, o)}${dot}</div>${minis}</div>${wait ? `<span class="wt">${wait}</span>` : ''}</div>`;
+  return `<div class="ag${s.chip ? ' need' : ''}${wait ? ' hasw' : ''}" style="width:${s.width}px" data-id="${esc(s.id)}"${s.id ? '' : ' title="No sessions running"'}><div class="row1"><div class="pw">${mainSprite(s, acc, o)}${dot}</div>${minis}</div>${wait ? `<span class="wt">${wait}</span>` : ''}</div>`;
 }
 
 const cache = new Map<string, { el: HTMLElement; html: string }>();
@@ -81,7 +88,7 @@ let prevAcc: Map<string, number> | undefined;
 const seenReact = new Map<string, number>();
 export function render(snap: Snapshot, root: HTMLElement, now = Date.now(), warnPct = 80, accOverrides: Record<string, string> = {}) {
   const dpr = window.devicePixelRatio || 1;
-  const lay = buildLayout(snap, prevOrder, prevAcc, accOverrides);
+  const lay = buildLayout(snap, prevOrder, prevAcc, accOverrides, now);
   prevAcc = lay.accs;
   publishAccessories(lay.accs);
   prevOrder = lay.slots.map(s => s.id);
@@ -90,12 +97,19 @@ export function render(snap: Snapshot, root: HTMLElement, now = Date.now(), warn
   root.classList.toggle('compact', lay.hideReset);
   root.classList.toggle('paused', !snap.visible);
   const meterEl = root.querySelector<HTMLElement>('#meter')!, agents = root.querySelector<HTMLElement>('#agents')!;
-  patch(meterEl, [{ key: 'm', html: meterHtml(snap.usage, lay.hideReset, now) }]);
-  const o = { foldMinis: lay.foldMinis, dpr, heat: heatStep(snap.usage, warnPct), now, hideTimer: lay.hideTimer };
+  const codex = recentCodex(snap, now);
+  const meters = [{ key: 'm', html: meterHtml(snap.usage, lay.hideReset, now) }];
+  if (lay.showCodex && codex) {
+    const pct = codex.fiveHour?.pct;
+    meters.push({ key: 'codex', html: `<div class="use codex" title="${esc(codexTip(codex, now))}"><small>Codex</small><span class="v">${pct == null ? 'N/A' : pct + '%'}</span><div class="bar"><b style="width:${pct ?? 0}%"></b></div></div>` });
+  }
+  patch(meterEl, meters);
+  const heat = heatStep(snap.usage, warnPct), codexHeat = codex ? heatStep(codex, warnPct) : 0;
+  const o = { foldMinis: lay.foldMinis, dpr, now, hideTimer: lay.hideTimer };
   // a reaction is recorded even when not drawn, so it can't pop up later when the amber clears
   const react = (s: Slot) => { const k = activeReaction(seenReact, s.id, s.reaction, now); return k && !s.chip && !s.unseen ? k : null; };
   patch(agents, [
-    ...lay.slots.map(s => ({ key: s.id || 'empty', html: slotHtml(s, { ...o, react: react(s) }) })),
+    ...lay.slots.map(s => ({ key: s.id || 'empty', html: slotHtml(s, { ...o, heat: s.source === 'codex' ? codexHeat : heat, react: react(s) }) })),
     ...(lay.more ? [{ key: 'more', html: `<div class="more${lay.more.needsYou ? ' need' : ''}">+${lay.more.count}</div>` }] : []),
   ]);
   return lay.width;

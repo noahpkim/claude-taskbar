@@ -2,11 +2,23 @@ import { describe, expect, it } from 'vitest';
 import fixture from '../../src-tauri/tests/fixtures/snapshot.example.json';
 import type { AgentState, SessionView, Snapshot } from './contract';
 import { ACCESSORIES, assignAccessories, buildLayout, folds, order } from './layout';
+import { pipSprite } from './render';
 
 const snap = fixture as unknown as Snapshot; // typecheck also proves the shape against contract.ts
 const sess = (id: string, state: AgentState, last = 0, sub: SessionView['subagents'] = []): SessionView =>
   ({ ...snap.sessions[0], id, project: id, state, lastEventAtMs: last, subagents: sub, childNeedsYou: false });
 const withSessions = (sessions: SessionView[], budgetPx = 440): Snapshot => ({ ...snap, sessions, budgetPx });
+
+it('selects Codex bases and heat strips for Pips and minis, with no stale tint', () => {
+  const session = { ...sess('cx', 'typing'), source: 'codex' as const };
+  const [slot] = buildLayout(withSessions([session])).slots;
+  for (const name of ['typing', 'mini-working']) {
+    expect(pipSprite(name, 24, 1, slot.source)).toContain(`sprites/codex/${name}.png`);
+    expect(pipSprite(name, 24, 1, slot.source, 3)).toContain(`sprites/codex/tint3-${name}.png`);
+    expect(pipSprite(name, 24, 1, 'claude', 2)).toContain(`sprites/tint/tint2-${name}.png`);
+  }
+  expect(pipSprite('stale', 24, 1, slot.source, 3)).toContain('sprites/codex/stale.png');
+});
 
 describe('fixture decode', () => {
   it('parses and renders one slot per session with the amber chip', () => {
@@ -92,6 +104,18 @@ describe('layout', () => {
 describe('shrink ladder', () => {
   const three = ['a', 'b', 'c'].map(id => sess(id, 'typing'));
   const at = (budgetPx: number) => buildLayout(withSessions(three, budgetPx));
+  it('drops the Codex meter before dropping a Pip', () => {
+    const codexUsage = { ...snap.usage, observedAtMs: Date.now() };
+    const layout = (budgetPx: number) => {
+      const s = { ...withSessions(three, budgetPx), codexUsage };
+      return buildLayout(s);
+    };
+    expect(layout(276)).toMatchObject({ showCodex: true, hideReset: true, width: 276 });
+    expect(layout(275)).toMatchObject({ showCodex: false, width: 196 });
+    expect(layout(196).slots).toHaveLength(3);
+    expect(layout(195).slots).toHaveLength(2);
+    expect(layout(111)).toMatchObject({ showCodex: false, meterOnly: true });
+  });
   it('never exceeds the budget, from full down to meter only', () => {
     for (let b = 0; b <= 440; b++) expect(at(b).width).toBeLessThanOrEqual(b);
   });

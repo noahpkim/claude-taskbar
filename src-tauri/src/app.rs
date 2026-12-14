@@ -31,10 +31,10 @@ fn set_strip_width(app: tauri::AppHandle, width: u32) { window::set_width(&app, 
 #[tauri::command]
 fn focus_session(s: State<Shared>, session_id: String) -> focus::FocusResult {
     let mut w = s.core.windows.lock().unwrap().get(&session_id).cloned();
-    // no recorded window (session predates the widget): find its claude.exe by working folder
+    // no recorded window (session predates the widget): find its agent process by working folder
     if w.is_none() {
-        let cwd = s.last.lock().unwrap().as_ref().and_then(|snap| snap.sessions.iter().find(|x| x.id == session_id).map(|x| x.cwd.clone()));
-        w = cwd.and_then(|c| crate::hook_cli::find_window_for_session(&session_id, &c)).map(|(pid, hwnd)| crate::model::WindowRef { pid, hwnd: hwnd as i64 });
+        let cwd = s.last.lock().unwrap().as_ref().and_then(|snap| snap.sessions.iter().find(|x| x.id == session_id).map(|x| (x.cwd.clone(), x.source)));
+        w = cwd.and_then(|(c, source)| crate::hook_cli::find_window_for_session(&session_id, &c, source)).map(|(pid, hwnd)| crate::model::WindowRef { pid, hwnd: hwnd as i64 });
     }
     let r = focus::focus_session(w.clone());
     log(&format!("click {session_id}: window={w:?} -> {r:?}"));
@@ -141,6 +141,7 @@ pub fn run() {
 
             let tx2 = tx.clone();
             window::init(app.handle(), env, Box::new(move || { let _ = tx2.send(Input::Refresh); }));
+            crate::codex_usage::spawn(core.tx.clone());
             crate::usage::spawn(core.tx.clone(), core.activity.clone(), Arc::new(std::sync::atomic::AtomicBool::new(false)));
             app.manage(Shared { core, last });
             Ok(())

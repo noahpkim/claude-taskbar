@@ -2,7 +2,7 @@
   "v": 1, "seq": 7,
   "dock": { "edge": "bottom", "side": "left" },
   "sessions": [
-    { "id": "s-1", "project": "api-server", "cwd": "C:/Users/dev/projects/api-server",
+    { "id": "s-1", "source": "claude", "project": "api-server", "cwd": "C:/Users/dev/projects/api-server",
       "state": "needs-permission", "ownState": "thinking", "childNeedsYou": false, "needsInput": false,
       "tool": { "name": "Bash", "target": "npm test" },
       "pending": { "toolName": "Bash", "target": "npm test" },
@@ -10,6 +10,7 @@
       "adopted": false, "canFocus": true, "contextPct": null, "burnShare": null, "burnHot": false, "cacheHitPct": null, "unseenDone": false, "waitingSinceMs": null, "reaction": null,
       "subagents": [ { "id": "a-9", "type": "Explore", "state": "searching", "tool": { "name": "Grep", "target": "usage" }, "startedAtMs": 1796800100000, "label": "Find usage of the poller" } ] }
   ],
+  "codexUsage": null,
   "usage": { "status": "ok", "reason": null,
     "fiveHour": { "pct": 42, "precise": 42.3, "resetsAtMs": 1796804320000 },
     "sevenDay": { "pct": 18, "precise": 18.4, "resetsAtMs": 1797100000000 },

@@ -15,9 +15,9 @@ pub const PERMISSION_GRACE_MS: u64 = 2_500;
 
 pub fn category(tool: &str) -> AgentState {
     match tool {
-        "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => Typing,
-        "Grep" | "Glob" | "Read" | "LS" | "WebSearch" | "WebFetch" => Searching,
-        "Bash" | "PowerShell" => Running,
+        "Edit" | "Write" | "MultiEdit" | "NotebookEdit" | "apply_patch" | "edit" | "write" => Typing,
+        "Grep" | "Glob" | "Read" | "LS" | "WebSearch" | "WebFetch" | "read" | "view" | "grep" | "glob" | "search" | "web_search" | "list" => Searching,
+        "Bash" | "PowerShell" | "shell" | "exec_command" | "local_shell" | "unified_exec" => Running,
         _ => Thinking,
     }
 }
@@ -80,9 +80,9 @@ fn agent_event(h: &Hook, slot: Slot, open: &mut Vec<OpenTool>, now: u64) -> Opti
             match slot.pending {
                 Some(p) if p.tool_name.is_none() && !p.needs_input => { *p = new; None } // fills a Notification-made stub
                 Some(p) if p.tool_name == new.tool_name && p.input == new.input => None,
-                Some(_) => { *slot.pending = Some(new); *slot.state = NeedsPermission; Some(NotifyKind::Permission) }
-                // first request: stays invisible until promote() finds it still unresolved after the grace period
-                None => { *slot.pending = Some(Pending { due_ms: Some(now + PERMISSION_GRACE_MS), ..new }); None }
+                // Claude's auto-mode classifier can resolve a first request without user input.
+                None if h.source == Source::Claude => { *slot.pending = Some(Pending { due_ms: Some(now + PERMISSION_GRACE_MS), ..new }); None }
+                _ => { *slot.pending = Some(new); *slot.state = NeedsPermission; Some(NotifyKind::Permission) }
             }
         }
         H::PostToolUse | H::PostToolUseFailure | H::PermissionDenied => {
@@ -129,7 +129,8 @@ fn restore_window(saved: &mut Vec<SavedWindow>, s: &mut Session) {
 
 fn command_failed(r: &Option<Value>) -> bool {
     let Some(o) = r.as_ref().and_then(Value::as_object) else { return false };
-    o.get("is_error").and_then(Value::as_bool) == Some(true) || o.get("success").and_then(Value::as_bool) == Some(false)
+    o.get("exit_code").and_then(Value::as_i64).is_some_and(|code| code != 0)
+        || o.get("is_error").and_then(Value::as_bool) == Some(true) || o.get("success").and_then(Value::as_bool) == Some(false)
         || o.get("interrupted").and_then(Value::as_bool) == Some(true) || o.get("error").is_some_and(|e| !e.is_null())
 }
 
@@ -154,7 +155,7 @@ pub fn reaction_kind(command: &str) -> Option<ReactionKind> {
 
 fn new_session(h: &Hook, now: u64, adopted: bool) -> Session {
     let cwd = h.cwd.clone().unwrap_or_default();
-    Session { id: h.session_id.clone(), project: project_of(&cwd), cwd, own: Asleep, pid: None,
+    Session { source: h.source, id: h.session_id.clone(), project: project_of(&cwd), cwd, own: Asleep, pid: None,
         created_ms: None, window: None, adopted, started_ms: now, turn_started_ms: None,
         last_event_ms: now, transcript_path: None, tool: None, open_tools: vec![], pending: None,
         subagents: vec![], done_at_ms: None, error_at_ms: None, metrics: None, unseen_done: false, reaction: None, spawn_queue: vec![] }
@@ -162,13 +163,14 @@ fn new_session(h: &Hook, now: u64, adopted: bool) -> Session {
 
 fn notify_for(s: &Session, kind: NotifyKind, sub_idx: Option<usize>, sounds: bool) -> Notify {
     let pending = match sub_idx { Some(i) => s.subagents[i].pending.as_ref(), None => s.pending.as_ref() };
+    let agent = if s.source == Source::Codex { "Codex" } else { "Claude" };
     let body = match kind {
         NotifyKind::Permission => match pending.and_then(|p| p.tool_name.as_ref().map(|n| (n, target(&p.input)))) {
-            Some((n, Some(t))) => format!("Claude wants to run: {n} {t}"),
-            Some((n, None)) => format!("Claude wants to run: {n}"),
-            None => "Claude needs your permission".into(),
+            Some((n, Some(t))) => format!("{agent} wants to run: {n} {t}"),
+            Some((n, None)) => format!("{agent} wants to run: {n}"),
+            None => format!("{agent} needs your permission"),
         },
-        NotifyKind::NeedsInput => "Claude has a question".into(),
+        NotifyKind::NeedsInput => format!("{agent} has a question"),
         _ => String::new(),
     };
     Notify { kind, session_id: s.id.clone(), title: format!("{} needs you", s.project), body,
@@ -208,6 +210,7 @@ fn hook(st: &mut State, h: Hook, now: u64) -> Vec<Effect> {
     let fg = st.foreground;
     let s = &mut st.sessions[idx];
     if s.adopted && s.window.is_none() && h.event != H::SessionStart { restore_window(&mut st.saved, s); }
+    s.source = h.source;
     s.last_event_ms = now;
     // project is fixed at the first folder seen: `cwd` follows `cd`, and renaming flipped the accessory mid-session
     if let Some(c) = h.cwd.as_ref().filter(|c| !c.is_empty()) { if s.cwd.is_empty() { s.project = project_of(c); } s.cwd = c.clone(); }
@@ -215,7 +218,7 @@ fn hook(st: &mut State, h: Hook, now: u64) -> Vec<Effect> {
     let mut fx = vec![Effect::Changed];
 
     // a successful shell command: PostToolUse only (failures arrive as PostToolUseFailure), and not when the payload flags an error
-    if h.event == H::PostToolUse && matches!(h.tool_name.as_deref(), Some("Bash" | "PowerShell")) && !command_failed(&h.tool_response) {
+    if h.event == H::PostToolUse && h.tool_name.as_deref().map(category) == Some(Running) && !command_failed(&h.tool_response) {
         let cmd = h.tool_input.as_ref().and_then(|i| i["command"].as_str()).unwrap_or_default();
         if let Some(kind) = reaction_kind(cmd) { s.reaction = Some(Reaction { kind, at_ms: now }); }
     }
@@ -420,6 +423,7 @@ fn reduce_input(state: &mut State, input: Input, now_ms: u64) -> Vec<Effect> {
     match input {
         Input::Hook(h) => hook(state, h, now_ms),
         Input::Tick(f) => tick(state, f, now_ms),
+        Input::CodexUsageChanged(u) => { state.codex_usage = u; vec![Effect::Changed] }
         Input::UsageChanged(u) => {
             let mut fx = vec![Effect::Changed];
             usage_alerts(state, &u, now_ms, &mut fx);
@@ -457,7 +461,7 @@ fn session_view(s: &Session) -> SessionView {
     let shown = |p: &&Pending| p.due_ms.is_none();
     let pend = s.pending.as_ref().filter(shown).or_else(|| s.subagents.iter().find_map(|a| a.pending.as_ref().filter(shown)));
     SessionView {
-        id: s.id.clone(), project: s.project.clone(), cwd: s.cwd.clone(), state: best, own_state: s.own,
+        source: s.source, id: s.id.clone(), project: s.project.clone(), cwd: s.cwd.clone(), state: best, own_state: s.own,
         child_needs_you: s.subagents.iter().any(|a| a.state == NeedsPermission),
         needs_input: pend.is_some_and(|p| p.needs_input),
         tool: s.tool.clone(),
@@ -488,10 +492,11 @@ fn apply_burn(views: &mut [SessionView], sessions: &[Session]) {
 }
 
 /// `seq` is stamped by the core loop.
-pub fn snapshot(state: &State, _now_ms: u64, env: &SnapshotEnv) -> Snapshot {
+pub fn snapshot(state: &State, now_ms: u64, env: &SnapshotEnv) -> Snapshot {
     let mut sessions: Vec<SessionView> = state.sessions.iter().map(session_view).collect();
     apply_burn(&mut sessions, &state.sessions);
     Snapshot { v: 1, seq: 0, sessions,
+        codex_usage: state.codex_usage.map(|u| u.at(now_ms)),
         usage: state.usage.clone(), sweat: state.sweat, sounds: state.prefs.sounds_permission || state.prefs.sounds_done, theme: env.theme,
         visible: env.visible, budget_px: env.budget_px, dpr: env.dpr, dock: env.dock }
 }
@@ -521,6 +526,40 @@ mod tests {
         ev(&mut st, json!({"hook_event_name":"PreToolUse","session_id":"s1","tool_name":"Bash","cwd":"C:\\p\\api-server\\ui"}), 5);
         assert_eq!((sess(&st, "s1").project.as_str(), sess(&st, "s1").cwd.as_str()), ("api-server", "C:\\p\\api-server\\ui"));
     }
+    #[test]
+    fn codex_tools_permissions_reactions_and_turn_end() {
+        let mut st = State::default();
+        for (expected, names) in [
+            (Running, "shell exec_command local_shell unified_exec Bash"),
+            (Typing, "apply_patch edit write"),
+            (Searching, "read view grep glob search web_search list"),
+            (Thinking, "unknown"),
+        ] {
+            for name in names.split_whitespace() {
+                ev(&mut st, json!({"source":"codex","session_id":"x","hook_event_name":"PreToolUse","tool_name":name}), 1);
+                assert_eq!(st.sessions[0].own, expected, "{name}");
+            }
+        }
+        let mut e = json!({"source":"codex","session_id":"x","hook_event_name":"PermissionRequest",
+            "tool_name":"shell","tool_input":{"command":["cargo","test"]}});
+        ev(&mut st, e.clone(), 2);
+        let view = session_view(&st.sessions[0]);
+        assert_eq!(view.source, Source::Codex);
+        assert_eq!(view.state, NeedsPermission);
+        assert_eq!(view.pending.unwrap().target.as_deref(), Some("cargo test"));
+        e["hook_event_name"] = json!("PostToolUse");
+        ev(&mut st, e.clone(), 3);
+        assert_eq!(st.sessions[0].reaction.unwrap().kind, ReactionKind::Tests);
+        e["tool_input"]["command"] = json!("git push");
+        ev(&mut st, e.clone(), 4);
+        assert_eq!(st.sessions[0].reaction.unwrap().kind, ReactionKind::Push);
+        for (event, expected) in [("Stop", Done), ("Interrupt", Asleep)] {
+            e["hook_event_name"] = json!(event);
+            ev(&mut st, e.clone(), 5);
+            assert_eq!(st.sessions[0].own, expected);
+        }
+    }
+
     fn started() -> State {
         let mut st = State::default();
         ev(&mut st, json!({"hook_event_name":"SessionStart","session_id":"s1","cwd":"C:\\p\\api-server",

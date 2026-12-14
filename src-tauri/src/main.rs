@@ -3,7 +3,7 @@
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--hook") {
-        claude_taskbar::hook_cli::run();
+        claude_taskbar::hook_cli::run(args.iter().any(|a| a == "--codex"));
         return;
     }
     if args.iter().any(|a| a == "--install-hooks" || a == "--uninstall-hooks") {

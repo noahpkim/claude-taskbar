@@ -6,11 +6,15 @@ html, body { background: transparent; overflow: hidden; user-select: none; curso
 #meter, #agents { display: flex; align-items: center; }
 #agents { flex: none; gap: 10px; }
 #agents:empty { display: none; }
-#meter { flex: 1; min-width: 0; overflow: hidden; }
+#meter { gap: 8px; flex: 1; min-width: 0; overflow: hidden; }
 #strip.compact .use { column-gap: 2px; }
 #strip.compact .v { font-size: 13px; }
 .use { display: grid; grid-template-columns: auto 1fr; column-gap: 6px; row-gap: 3px; align-items: baseline; white-space: nowrap;
   padding: 3px 0; width: 100%; border-radius: var(--r-1); }
+.use:not(.codex) { min-width: 0; }
+.use.codex { flex: 0 0 72px; color: var(--cx); column-gap: 3px; }
+.use.codex .v { font-size: 13px; text-align: right; }
+.codex .bar b { background: var(--cx); }
 .use:hover { background: var(--hover); }
 .use .k { color: var(--text-2); }
 .use .v { font: 600 15px/1 var(--font); font-variant-numeric: tabular-nums; }

@@ -44,8 +44,13 @@ pub struct WidgetInfo {
     pub hwnd: Option<i64>,
 }
 
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Source { #[default] Claude, Codex }
+
 #[derive(Clone, Debug)]
 pub struct Hook {
+    pub source: Source,
     pub event: HookName,
     pub session_id: String,
     pub agent_id: Option<String>,
@@ -76,11 +81,20 @@ impl Hook {
         let session_id = s("session_id").filter(|x| !x.is_empty()).ok_or(ParseError("no session_id"))?;
         let Some(event) = HookName::from_str(&name) else { return Ok(None) };
         let busy = |k: &str| o.get(k).and_then(Value::as_array).is_some_and(|a| !a.is_empty());
+        let mut tool_input = o.get("tool_input").cloned();
+        if let Some(command) = tool_input.as_mut().and_then(|i| i.get_mut("command")) {
+            if let Value::Array(args) = command {
+                if let Some(parts) = args.iter().map(Value::as_str).collect::<Option<Vec<_>>>() {
+                    *command = Value::String(parts.join(" "));
+                }
+            }
+        }
         Ok(Some(Hook {
+            source: if v["source"] == "codex" { Source::Codex } else { Source::Claude },
             event, session_id,
             agent_id: s("agent_id"), agent_type: s("agent_type"), cwd: s("cwd"),
             transcript_path: s("transcript_path"), tool_name: s("tool_name"),
-            tool_use_id: s("tool_use_id"), tool_input: o.get("tool_input").cloned(), tool_response: o.get("tool_response").cloned(),
+            tool_use_id: s("tool_use_id"), tool_input, tool_response: o.get("tool_response").cloned(),
             notification_type: s("notification_type"),
             background_busy: busy("background_tasks") || busy("session_crons"),
             widget: o.get("widget").and_then(|w| serde_json::from_value(w.clone()).ok()),
@@ -133,6 +147,7 @@ pub struct Subagent {
 
 #[derive(Clone, Debug)]
 pub struct Session {
+    pub source: Source,
     pub id: String, pub project: String, pub cwd: String, pub own: AgentState,
     pub pid: Option<u32>, pub created_ms: Option<u64>, pub window: Option<WindowRef>,
     pub adopted: bool, pub started_ms: u64, pub turn_started_ms: Option<u64>, pub last_event_ms: u64,
@@ -181,7 +196,14 @@ impl Default for UsageView {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodexUsage {
+    pub five_hour: Option<UsageWindow>, pub seven_day: Option<UsageWindow>, pub observed_at_ms: u64,
+}
+
 pub struct State {
+    pub codex_usage: Option<CodexUsage>,
     pub sessions: Vec<Session>, pub usage: UsageView, pub sweat: bool, pub prefs: Prefs,
     /// the window that last came to the front (0 = unknown)
     pub foreground: i64,
@@ -193,7 +215,7 @@ pub struct State {
     pub usage_alert: Option<(Option<u64>, bool)>,
 }
 impl Default for State {
-    fn default() -> Self { State { sessions: vec![], usage: UsageView::default(), sweat: false, prefs: Prefs::default(), foreground: 0, saved: vec![], ended: vec![], usage_alert: None } }
+    fn default() -> Self { State { codex_usage: None, sessions: vec![], usage: UsageView::default(), sweat: false, prefs: Prefs::default(), foreground: 0, saved: vec![], ended: vec![], usage_alert: None } }
 }
 
 #[derive(Default, Clone, Debug)]
@@ -211,7 +233,7 @@ pub struct SessionMetrics { pub context_pct: Option<u8>, pub cache_hit_pct: Opti
 #[derive(Default, Clone, Debug)]
 pub struct Facts { pub sessions: HashMap<String, SessionFacts> }
 
-pub enum Input { Hook(Hook), Tick(Facts), UsageChanged(UsageView), Prefs(Prefs), Foreground(i64) /* a window came to the front */, Sounds(bool) /* legacy: both sound flags; the tray/app callers move to Prefs */, Refresh /* env changed: re-emit */ }
+pub enum Input { Hook(Hook), Tick(Facts), UsageChanged(UsageView), CodexUsageChanged(Option<CodexUsage>), Prefs(Prefs), Foreground(i64) /* a window came to the front */, Sounds(bool) /* legacy: both sound flags; the tray/app callers move to Prefs */, Refresh /* env changed: re-emit */ }
 
 /// Settings the core needs (the rest of Settings lives in config.json and the shell).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -281,6 +303,8 @@ pub struct PendingView { pub tool_name: Option<String>, pub target: Option<Strin
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionView {
+    #[serde(default)]
+    pub source: Source,
     pub id: String, pub project: String, pub cwd: String, pub state: AgentState,
     pub own_state: AgentState, pub child_needs_you: bool, pub needs_input: bool,
     pub tool: Option<ToolView>, pub pending: Option<PendingView>,
@@ -300,6 +324,7 @@ pub struct SessionView {
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
+    pub codex_usage: Option<CodexUsage>,
     pub v: u8, pub seq: u64, pub sessions: Vec<SessionView>, pub usage: UsageView,
     pub sweat: bool, pub sounds: bool, pub theme: Theme, pub visible: bool,
     pub budget_px: u32, pub dpr: f32,

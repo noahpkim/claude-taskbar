@@ -2,7 +2,7 @@
 import type { UsageView } from './contract';
 
 /** 0 = normal; 1 = from the warn setting; 2 = from 90 (also sweats); 3 = from 97 (also pants). */
-export function heatStep(u: UsageView, warnPct: number): 0 | 1 | 2 | 3 {
+export function heatStep(u: Pick<UsageView, 'fiveHour' | 'sevenDay'>, warnPct: number): 0 | 1 | 2 | 3 {
   const heat = Math.max(u.fiveHour?.pct ?? 0, u.sevenDay?.pct ?? 0);
   if (heat >= 97) return 3;
   if (heat >= Math.max(90, warnPct)) return 2;
