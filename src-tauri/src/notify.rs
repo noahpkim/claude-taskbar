@@ -81,8 +81,14 @@ fn toast(title: &str, body: &str) {
 #[cfg(not(windows))]
 fn toast(_: &str, _: &str) {}
 
+fn muted(state: Option<i32>) -> bool {
+    matches!(state, Some(2..=4 | 6)) // busy, full-screen D3D, presentation, quiet time
+}
+
 /// Called from the core's notification thread, never from the state thread.
 pub fn handle(n: Notify) {
+    #[cfg(windows)]
+    if muted(crate::win32::notification_state()) { return; }
     let p = plan(&n, foreground());
     if p.toast { toast(&n.title, &n.body); }
     if let Some(c) = p.chime { chime(c); }
@@ -91,6 +97,11 @@ pub fn handle(n: Notify) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn busy_and_quiet_states_suppress_both_outputs() {
+        for state in [2, 3, 4, 6] { assert!(muted(Some(state))); }
+        assert!(!muted(Some(5)));
+        assert!(!muted(None));
+    }
     fn n(kind: NotifyKind) -> Notify {
         Notify { kind, session_id: "s".into(), title: "t".into(), body: "b".into(), turn_ms: 30_000,
             subagent: false, toast: true, sounds: true, hwnd: Some(100) }

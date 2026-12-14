@@ -70,6 +70,10 @@ extern "system" {
 pub fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 pub fn taskbar() -> H { unsafe { FindWindowW(wide("Shell_TrayWnd").as_ptr(), std::ptr::null()) } }
 pub fn rect(h: H) -> Rect { let mut r = Rect::default(); unsafe { GetWindowRect(h, &mut r); } r }
+pub fn notification_state() -> Option<i32> {
+    let mut state = 0;
+    (unsafe { SHQueryUserNotificationState(&mut state) } == 0).then_some(state)
+}
 pub fn pid_alive(pid: u32) -> bool {
     unsafe {
         let h = OpenProcess(0x1000, 0, pid);
