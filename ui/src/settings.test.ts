@@ -187,7 +187,18 @@ describe('widget position', () => {
   });
 });
 
-describe('accessories gate and meter style', () => {
+describe('appearance', () => {
+  it('defaults Show to Both and hides Meter style live while Pips is checked', () => {
+    const html = settingsHtml(defaults);
+    expect(html).toMatch(/Appearance[^]*>Show<[^]*id="show-both" checked>Both<[^]*>Pips<[^]*>Usage<[^]*>Meter style</);
+    expect(html).toContain('#showRow:has(#show-pips:checked) + #meterStyleRow { display: none; }');
+    for (const show of ['pips', 'usage', 'both']) {
+      const next = applyChange(defaults, 'show', show);
+      expect(next).toEqual({ ...defaults, show });
+      expect(settingsHtml(next)).toContain(`name="show" value="${show}" id="show-${show}" checked`);
+    }
+    expect(applyChange(defaults, 'show', 'none')).toBe(defaults);
+  });
   it('toggle round-trips through applyChange', () => {
     expect(applyChange(defaults, 'accessoriesEnabled', true).accessoriesEnabled).toBe(true);
     expect(settingsHtml(defaults)).toMatch(/id="accessoriesEnabled"(?![^>]*checked)/);

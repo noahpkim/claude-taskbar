@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { CardKind, CardRequest, FocusResult, Settings, Snapshot } from './contract';
-import { cardHeight, listHeight, STATS_CARD } from './layout';
+import { cardHeight, listHeight, STATS_CARD, stripSnapshot } from './layout';
 import { focusFailed, render } from './render';
 import { dockLayout } from './placement';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -17,13 +17,14 @@ let snap: Snapshot = EMPTY;
 let lastWidth = -1;
 let accOverrides: Record<string, string> = {}; // Settings.accessories
 let accOn = false, meterStyle = 'a'; // Settings.accessoriesEnabled / meterStyle
+let show: Settings['show'];
 let warnPct = 80; // usageWarnPct setting; drives the red/sweat steps
 function apply(s: Snapshot | null) {
   snap = s ?? EMPTY;
   const { direction, floating } = dockLayout(snap.dock);
   root.style.flexDirection = direction;
   root.classList.toggle('float', floating);
-  const w = Math.ceil(render(snap, root, Date.now(), warnPct, accOverrides, accOn, meterStyle));
+  const w = Math.ceil(render(stripSnapshot(snap, show), root, Date.now(), warnPct, accOverrides, accOn, meterStyle));
   if (w !== lastWidth) { lastWidth = w; void invoke('set_strip_width', { width: w }); }
 }
 
@@ -89,7 +90,7 @@ async function start() {
   if (import.meta.env.DEV && location.search.includes('mock')) await (await import('./mock')).installMock();
   await listen<Snapshot>('snapshot', e => apply(e.payload));
   await listen('card_hidden', () => { open = null; });
-  const take = (s: Settings) => { warnPct = s.usageWarnPct; accOverrides = s.accessories ?? {}; accOn = s.accessoriesEnabled; meterStyle = s.meterStyle; };
+  const take = (s: Settings) => { warnPct = s.usageWarnPct; accOverrides = s.accessories ?? {}; accOn = s.accessoriesEnabled; meterStyle = s.meterStyle; show = s.show; };
   const setWarn = (s: Settings) => { take(s); apply(snap); };
   await listen<Settings>('settings', e => setWarn(e.payload));
   try { take(await invoke<Settings>('get_settings')); } catch { /* older backend: keep the default */ }

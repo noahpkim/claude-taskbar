@@ -1,7 +1,8 @@
 // Pure pieces of the Settings page: form HTML from state, and applying one control change.
-import type { HooksStatus, MeterStyle, Settings } from './contract';
+import type { HooksStatus, MeterStyle, Settings, Show } from './contract';
 import { ACCESSORIES } from './layout';
 
+const SHOW: [Show, string][] = [['both', 'Both'], ['pips', 'Pips'], ['usage', 'Usage']];
 const STYLES: [MeterStyle, string][] = [['a', 'Lanes'], ['c', 'Rings'], ['d', 'Pill']];
 export const WARN_MIN = 50, WARN_MAX = 95;
 type BoolKey = { [K in keyof Settings]-?: Settings[K] extends boolean ? K : never }[keyof Settings];
@@ -9,12 +10,19 @@ type BoolKey = { [K in keyof Settings]-?: Settings[K] extends boolean ? K : neve
 /** The new Settings after control `id` changed to `value`; the threshold is clamped like the backend does. */
 export function applyChange(s: Settings, id: keyof Settings, value: boolean | number | string): Settings {
   if (id === 'usageWarnPct') return { ...s, usageWarnPct: Math.min(WARN_MAX, Math.max(WARN_MIN, Math.round(Number(value)))) };
-  if (id === 'meterStyle') return STYLES.some(x => x[0] === value) ? { ...s, meterStyle: value as MeterStyle } : s;
+  if (id === 'show' || id === 'meterStyle') {
+    const options = id === 'show' ? SHOW : STYLES;
+    return options.some(([v]) => v === value) ? { ...s, [id]: value } : s;
+  }
   return { ...s, [id]: Boolean(value) };
 }
 
 const sw = (id: BoolKey, label: string, s: Settings) =>
   `<input type="checkbox" role="switch" class="sw" id="${id}" aria-label="${label}"${s[id] ? ' checked' : ''}>`;
+
+const segments = (id: 'show' | 'meterStyle', label: string, options: [string, string][], selected: string) =>
+  `<div class="r tall" id="${id}Row"><span class="grow" id="${id}Label">${label}</span><span class="segs" role="radiogroup" aria-labelledby="${id}Label">${options.map(([v, l]) =>
+    `<label class="seg"><input type="radio" name="${id}" value="${v}" id="${id}-${v}"${selected === v ? ' checked' : ''}>${l}</label>`).join('')}</span></div>`;
 
 export function settingsHtml(s: Settings): string {
   const tapLabel = "Read exact usage from Claude Code's status line";
@@ -32,8 +40,10 @@ export function settingsHtml(s: Settings): string {
     <div class="r tall"><label class="grow" for="statuslineTap">${tapLabel}</label>${sw('statuslineTap', tapLabel, s)}</div>
   </div><p class="foot">Wraps your existing status line; it keeps working.</p></section>
   <section><h2>Appearance</h2><div class="card">
+    <style>#showRow:has(#show-pips:checked) + #meterStyleRow { display: none; }</style>
     <div class="r"><label class="grow" for="accessoriesEnabled">Accessories</label>${sw('accessoriesEnabled', 'Accessories', s)}</div>
-    <div class="r tall"><span class="grow" id="meterStyleLabel">Meter style</span><span class="segs" role="radiogroup" aria-labelledby="meterStyleLabel">${STYLES.map(([v, l]) => `<label class="seg"><input type="radio" name="meterStyle" value="${v}" id="meterStyle-${v}"${s.meterStyle === v ? ' checked' : ''}>${l}</label>`).join('')}</span></div>
+    ${segments('show', 'Show', SHOW, s.show ?? 'both')}
+    ${segments('meterStyle', 'Meter style', STYLES, s.meterStyle)}
   </div></section>
   <section><h2>Startup</h2><div class="card"><div class="r"><label class="grow" for="startWithWindows">Start with Windows</label>${sw('startWithWindows', 'Start with Windows', s)}</div></div></section>`;
 }

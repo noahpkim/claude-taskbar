@@ -6,7 +6,11 @@ use std::path::PathBuf;
 #[serde(rename_all = "lowercase")]
 pub enum MeterStyle { #[default] A, C, D }
 
-fn meter_style_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<MeterStyle, D::Error> {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Show { #[default] Both, Pips, Usage }
+
+fn or_default<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned + Default>(d: D) -> Result<T, D::Error> {
     Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_default())
 }
 
@@ -31,7 +35,9 @@ pub struct Config {
     /// project name -> accessory name
     pub accessories: std::collections::HashMap<String, String>,
     pub accessories_enabled: bool,
-    #[serde(deserialize_with = "meter_style_or_default")]
+    #[serde(deserialize_with = "or_default")]
+    pub show: Show,
+    #[serde(deserialize_with = "or_default")]
     pub meter_style: MeterStyle,
 }
 
@@ -40,7 +46,7 @@ impl Default for Config {
         Config { placement: Placement::Auto, monitor: None, float_positions: Default::default(),
             port: 47800, token: String::new(), first_run_done: false, hooks_prompted: false, sounds_permission: true, sounds_done: true,
             toast_permission: true, toast_done: true, toast_usage: true, usage_warn_pct: 80, accessories: Default::default(),
-            accessories_enabled: false, meter_style: MeterStyle::A, statusline_tap: false }
+            accessories_enabled: false, show: Show::Both, meter_style: MeterStyle::A, statusline_tap: false }
     }
 }
 
@@ -62,6 +68,8 @@ pub struct Settings {
     #[serde(default)]
     pub accessories_enabled: bool,
     #[serde(default)]
+    pub show: Show,
+    #[serde(default)]
     pub meter_style: MeterStyle,
 }
 
@@ -70,7 +78,7 @@ impl Config {
         Settings { sounds_permission: self.sounds_permission, sounds_done: self.sounds_done, toast_permission: self.toast_permission,
             toast_done: self.toast_done, toast_usage: self.toast_usage, usage_warn_pct: self.usage_warn_pct.clamp(50, 95), start_with_windows,
             placement: self.placement, monitor: self.monitor.clone(), accessories: self.accessories.clone(),
-            accessories_enabled: self.accessories_enabled, meter_style: self.meter_style, statusline_tap: self.statusline_tap }
+            accessories_enabled: self.accessories_enabled, show: self.show, meter_style: self.meter_style, statusline_tap: self.statusline_tap }
     }
     pub fn apply(&mut self, s: &Settings) {
         self.sounds_permission = s.sounds_permission; self.sounds_done = s.sounds_done;
@@ -78,6 +86,7 @@ impl Config {
         self.usage_warn_pct = s.usage_warn_pct.clamp(50, 95);
         self.statusline_tap = s.statusline_tap;
         self.placement = s.placement;
+        self.show = s.show;
         self.accessories_enabled = s.accessories_enabled; self.meter_style = s.meter_style;
         self.monitor = s.monitor.clone().filter(|id| !id.is_empty() && id.encode_utf16().count() < 32);
         // shortcut: bounded so a runaway page cannot grow config.json; 200 projects is plenty
@@ -181,6 +190,18 @@ mod tests {
         assert!(!c.accessories_enabled);
         assert_eq!(c.accessories["api"], "headphones");
     }
+    #[test] fn show_defaults_to_both_and_round_trips_through_settings() {
+        let mut c = load_json(r#"{"port":1234}"#);
+        assert_eq!((c.settings(false).show, c.port), (Show::Both, 1234));
+        for (show, wire) in [(Show::Pips, "pips"), (Show::Usage, "usage"), (Show::Both, "both")] {
+            c.apply(&Settings { show, ..c.settings(false) });
+            let json = serde_json::to_value(&c).unwrap();
+            assert_eq!(json["show"], wire);
+            assert_eq!(load_json(&json.to_string()).settings(false).show, show);
+        }
+        let c = load_json(r#"{"show":"future","port":1234}"#);
+        assert_eq!((c.show, c.port), (Show::Both, 1234));
+    }
     #[test] fn meter_style_defaults_to_a_and_round_trips_c_and_d() {
         let mut c = load_json("{}");
         assert_eq!(c.meter_style, MeterStyle::A);
@@ -232,6 +253,7 @@ mod tests {
         // a page that does not know the field leaves it empty; an old config.json without it loads as {}
         let old: Settings = serde_json::from_str(r#"{"soundsPermission":true,"soundsDone":true,"toastPermission":true,"toastDone":true,"toastUsage":true,"usageWarnPct":80,"startWithWindows":false}"#).unwrap();
         assert!(old.accessories.is_empty());
+        assert_eq!(old.show, Show::Both);
         assert!(!old.statusline_tap);
         assert!(serde_json::from_str::<Config>(r#"{"port":1}"#).unwrap().accessories.is_empty());
     }

@@ -2,7 +2,7 @@
 import { meterWindows } from './usage';
 import { ctxStage } from './heat';
 import { waitLabel } from './reactions';
-import type { AgentState, MeterStyle, SessionView, Snapshot, SubagentView } from './contract';
+import type { AgentState, MeterStyle, SessionView, Show, Snapshot, SubagentView } from './contract';
 
 export const MAX_SLOTS = 5;
 export type MiniKind = 'asleep' | 'working' | 'thinking' | 'needs-permission' | 'done';
@@ -101,12 +101,33 @@ export function sharedAccessory(sessions: SessionView[], project: string): numbe
   return assignAccessories(sessions).get(project) ?? 0;
 }
 
-export function buildLayout(snap: Snapshot, prev: string[] = [], prevAcc?: Map<string, number>, overrides: Record<string, string> = {}, now = Date.now(), style: MeterStyle = 'a', measureName?: (name: string) => number): Layout {
+const needsYou = (s: SessionView) => s.state === 'needs-permission' || s.childNeedsYou;
+
+// The renderer publishes every unslotted session to the list. In Usage mode only waiters belong there.
+export function stripSnapshot(snap: Snapshot, show: Show = 'both') {
+  if (show === 'both') return snap;
+  return { ...snap, show, sessions: show === 'usage' ? snap.sessions.filter(needsYou) : snap.sessions };
+}
+
+export function buildLayout(snap: Snapshot & { show?: Show }, prev: string[] = [], prevAcc?: Map<string, number>, overrides: Record<string, string> = {}, now = Date.now(), style: MeterStyle = 'a', measureName?: (name: string) => number): Layout {
+  const { codex, reset } = meterWindows(snap, now);
+  const meterW = (hideReset: boolean) => meterWidth(style, !!codex, !!reset && !hideReset);
+  const hideMeter = snap.show === 'pips';
+  if (snap.show === 'usage') {
+    const count = snap.sessions.filter(needsYou).length;
+    const more = count ? { count, needsYou: count } : null;
+    const base = PAD + (more ? GAP + MORE : 0);
+    const hideReset = base + meterW(false) > snap.budgetPx;
+    const noRoom = !!more && base + meterW(true) > snap.budgetPx;
+    return { slots: [], more, showCodex: !!codex, foldMinis: false, hideTimer: false, hideReset,
+      meterOnly: !more, hideMeter: noRoom, accs: new Map(),
+      width: Math.min(snap.budgetPx, noRoom ? PAD + MORE : base + meterW(hideReset)) };
+  }
   const sorted = order(snap.sessions, prev);
   const accs = assignAccessories(snap.sessions, prevAcc, overrides);
   const toSlot = (s: SessionView): Slot => ({
     source: s.source, id: s.id, project: s.project, acc: accs.get(s.project) ?? 0, ctx: ctxStage(s.contextPct), bat: batStage(s.contextPct), hot: s.burnHot, state: s.state, chip: s.state === 'needs-permission',
-    amber: s.state === 'needs-permission' || s.childNeedsYou,
+    amber: needsYou(s),
     minis: s.subagents.slice(0, 4), miniCount: s.subagents.length,
     childDot: s.childNeedsYou && s.state !== 'needs-permission',
     sweat: snap.sweat && ['typing', 'searching', 'running', 'thinking'].includes(s.state),
@@ -114,9 +135,7 @@ export function buildLayout(snap: Snapshot, prev: string[] = [], prevAcc?: Map<s
   });
   const empty: Slot = { source: 'claude', id: '', project: '', acc: 0, ctx: 0, bat: 0, hot: false, state: 'asleep', chip: false, amber: false, minis: [], miniCount: 0, childDot: false, sweat: false, unseen: false, waitingSinceMs: null, reaction: null, width: 32 };
   const all = sorted.length ? sorted.map(toSlot) : [empty];
-  const { codex, reset } = meterWindows(snap, now);
   const lastMeterStep = 3;
-  const meterW = (hideReset: boolean) => meterWidth(style, !!codex, !!reset && !hideReset);
   const waiting = all.filter(s => s.amber).length;
   const urg = (s: Slot) => (s.amber ? -1 : RANK[s.state]);
   const priority = [...all].sort((a, b) => urg(a) - urg(b));
@@ -135,12 +154,12 @@ export function buildLayout(snap: Snapshot, prev: string[] = [], prevAcc?: Map<s
       for (const s of slots) { s.caption = s.project; s.width = Math.max(58, s.width); }
     }
     const more = shown < all.length ? { count: all.length - shown, needsYou: Math.max(0, waiting - shown) } : null;
-    const meterSpace = meterW(hideReset) + GAP;
+    const meterSpace = hideMeter ? 0 : meterW(hideReset) + GAP;
     const contentWidth = PAD + meterSpace + slots.reduce((w, s) => w + s.width, 0) + SLOT_GAP * (shown - 1);
     const width = contentWidth + (more ? SLOT_GAP + MORE : 0);
-    const layout = { showCodex, slots, more, foldMinis, hideReset, hideTimer: hideReset, meterOnly: false, hideMeter: false, width, accs };
+    const layout = { showCodex, slots, more, foldMinis, hideReset, hideTimer: hideReset, meterOnly: false, hideMeter, width, accs };
     if (width <= snap.budgetPx) return layout;
-    if (step >= lastMeterStep && shown <= waiting) {
+    if (step >= lastMeterStep && (shown <= waiting || hideMeter)) {
       // Drop the meter before folding a waiting session or losing its overflow button.
       if (width - meterSpace <= snap.budgetPx) return { ...layout, hideMeter: true, width: width - meterSpace };
       if (shown === 1) {

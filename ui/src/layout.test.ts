@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fixture from '../../src-tauri/tests/fixtures/snapshot.example.json';
 import type { AgentState, SessionView, Snapshot } from './contract';
-import { ACCESSORIES, assignAccessories, buildLayout, folds, meterWidth, order, RESET_CHIP } from './layout';
+import { ACCESSORIES, assignAccessories, buildLayout, folds, meterWidth, order, RESET_CHIP, stripSnapshot } from './layout';
 import { mainSprite, pipSprite, slotHtml } from './render';
 import { cardHtml } from './cardView';
 
@@ -81,6 +81,35 @@ describe('accessories', () => {
     const l = buildLayout(withSessions([sess('a', 'typing', 0, [one, { ...one, id: 'y' }]), sess('b', 'thinking')]));
     expect(l.slots.map(s => s.width)).toEqual([8 + 24 + 2 + 28, 8 + 24]);
     expect(l.width).toBe(12 + 76 + 16 + 62 + 10 + 32);
+  });
+});
+
+describe('Show', () => {
+  const busy = sess('busy', 'running');
+  const waiting = sess('wait', 'needs-permission');
+  const child = { ...busy, id: 'child', childNeedsYou: true };
+  it('defaults to Both and reserves the gap only between visible groups', () => {
+    const s = withSessions([busy]);
+    expect(buildLayout(stripSnapshot(s, 'both'))).toEqual(buildLayout(s));
+    expect(buildLayout(stripSnapshot(s))).toMatchObject({ width: 12 + 76 + 16 + 32, hideMeter: false });
+    expect(buildLayout(stripSnapshot(s, 'pips'))).toMatchObject({ width: 12 + 32, hideMeter: true, slots: [{ id: 'busy' }] });
+    for (const sessions of [[], [busy]]) {
+      expect(buildLayout({ ...withSessions(sessions), show: 'usage' })).toMatchObject({
+        width: 12 + 76, slots: [], more: null, meterOnly: true, hideMeter: false,
+      });
+    }
+  });
+  it('includes only waiting sessions in the Usage chip and its list, including child requests', () => {
+    const s = stripSnapshot(withSessions([busy, waiting, child]), 'usage');
+    expect(s.sessions.map(x => x.id)).toEqual(['wait', 'child']);
+    expect(buildLayout(s)).toMatchObject({
+      width: 12 + 76 + 16 + 28, slots: [], more: { count: 2, needsYou: 2 }, meterOnly: false, hideMeter: false,
+    });
+    expect(buildLayout({ ...s, budgetPx: 131 })).toMatchObject({ width: 12 + 28, hideMeter: true, more: { needsYou: 2 } });
+  });
+  it('never falls back to a meter in Pips mode, even below a single slot', () => {
+    const l = buildLayout(stripSnapshot(withSessions([busy], 40), 'pips'));
+    expect(l).toMatchObject({ width: 40, hideMeter: true, meterOnly: false, more: { count: 1 } });
   });
 });
 

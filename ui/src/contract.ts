@@ -35,6 +35,7 @@ export interface UsageView {
   fiveHourFullAtMs: number | null; // forecast: when the 5h limit is reached at the current pace, null = no forecast
 }
 export type MeterStyle = 'a' | 'c' | 'd';
+export type Show = 'both' | 'pips' | 'usage';
 export type Placement = 'auto' | 'left' | 'right';
 export interface Monitor { id: string; label: string; primary: boolean }
 export interface Dock { edge: 'bottom' | 'top' | 'left' | 'right'; side: 'left' | 'right' | 'float' }
@@ -76,6 +77,7 @@ export interface Settings {
   statuslineTap: boolean; // opt-in, default false
   startWithWindows: boolean;
   accessoriesEnabled: boolean; // opt-in; default false (true on migration when accessories was non-empty)
+  show?: Show; // default 'both' for older backends
   meterStyle: MeterStyle; // default 'a'
   accessories: Record<string, string>; // project name -> accessory name (design/sprites/accessories.json); default {}
 }

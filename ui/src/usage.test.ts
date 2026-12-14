@@ -5,7 +5,7 @@ import { codexStale, codexTip, fmtDuration, meter, meterModel, recentCodex } fro
 import { cardHtml, subagentName, subagentNames } from './cardView';
 import { statsHtml } from './statsView';
 import { meterHtml } from './render';
-import { buildLayout, cardHeight, publishAccessories, RESET_CHIP } from './layout';
+import { buildLayout, cardHeight, publishAccessories, RESET_CHIP, stripSnapshot } from './layout';
 
 const snap = fixture as unknown as Snapshot;
 const now = snap.usage.fetchedAtMs!;
@@ -184,6 +184,15 @@ describe('stale marking', () => {
 describe('meter model', () => {
   const at = (pct: number, resetMin = 72): Snapshot => ({ ...snap, codexUsage: null, usage: { ...snap.usage, status: 'ok', fiveHour: { pct, precise: pct, resetsAtMs: now + resetMin * 60_000 } } });
   const high = { ...codexUsage, fiveHour: at(95, 10).usage.fiveHour! };
+  it('drops the reset before the waiting chip in Usage mode and keeps the selected meter style', () => {
+    const s = stripSnapshot({ ...at(42), codexUsage: high, sessions: [snap.sessions[0]] }, 'usage');
+    const width = 12 + 84 + 16 + 28;
+    expect(buildLayout(s, [], undefined, {}, now)).toMatchObject({ width: width + RESET_CHIP, hideReset: false });
+    expect(buildLayout({ ...s, budgetPx: width }, [], undefined, {}, now)).toMatchObject({
+      width, hideReset: true, hideMeter: false, more: { count: 1, needsYou: 1 },
+    });
+    expect(buildLayout(s, [], undefined, {}, now, 'c').width).toBe(12 + 76 + 16 + 28);
+  });
   it('reserves exactly the reset chip of the highest visible 5h window, Claude first on ties', () => {
     const width = (s: Snapshot) => buildLayout({ ...s, budgetPx: 1000 }, [], undefined, {}, now).width;
     const both = { ...at(42), codexUsage: high };
