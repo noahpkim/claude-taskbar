@@ -38,12 +38,12 @@ const mini = (k: MiniKind, dpr: number, s: Slot, heat: number) =>
 const marker = (kind: Lane['kind'], dim = false) => `<i class="mk ${kind}${dim ? ' dim' : ''}"></i>`;
 const RING_R = 14.5, RING_C = 2 * Math.PI * RING_R;
 
-const laneHtml = (l: Lane, mark: string) => `<div class="ln${l.stale ? ' stale' : ''}">${mark}<span class="bar ${l.level}"><b style="width:${l.pct ?? 0}%"></b>${tick(l.seven, 32)}</span></div>`;
-const tick = (seven: number | null, w: number) => seven == null ? '' : `<u class="t${seven >= 90 ? ' crit' : seven >= 50 ? ' on' : ''}" style="left:${Math.round((seven / 100) * (w - 1))}px"></u>`;
+const laneHtml = (l: Lane, mark: string) => `<div class="ln${l.stale ? ' stale' : ''}">${mark}<span class="bar ${l.kind} ${l.level}"><b style="width:${l.pct ?? 0}%"></b>${tick(l.seven, 32)}</span></div>`;
+const tick = (seven: number | null, w: number) => seven == null ? '' : `<u class="t${seven >= 90 ? ' crit' : seven >= 80 ? ' on' : ''}" style="left:${Math.round((seven / 100) * (w - 1))}px"></u>`;
 const ringHtml = (l: Lane) => {
   const p = l.pct ?? 0, ang = ((l.seven ?? 0) / 100) * 360;
-  return `<svg class="ring${l.stale ? ' stale' : ''}" width="32" height="32" viewBox="0 0 32 32"><circle class="tr" cx="16" cy="16" r="${RING_R}"/><circle class="fl ${l.level}" cx="16" cy="16" r="${RING_R}" stroke-dasharray="${(p / 100) * RING_C} ${RING_C}" transform="rotate(-90 16 16)"/>`
-    + (l.seven == null ? '' : `<rect class="t${l.seven >= 90 ? ' crit' : l.seven >= 50 ? ' on' : ''}" x="15" y="0" width="2" height="5" transform="rotate(${ang} 16 16)"/>`)
+  return `<svg class="ring${l.stale ? ' stale' : ''}" width="32" height="32" viewBox="0 0 32 32"><circle class="tr" cx="16" cy="16" r="${RING_R}"/><circle class="fl ${l.kind} ${l.level}" cx="16" cy="16" r="${RING_R}" stroke-dasharray="${(p / 100) * RING_C} ${RING_C}" transform="rotate(-90 16 16)"/>`
+    + (l.seven == null ? '' : `<rect class="t${l.seven >= 90 ? ' crit' : l.seven >= 80 ? ' on' : ''}" x="15" y="0" width="2" height="5" transform="rotate(${ang} 16 16)"/>`)
     + `<text x="16" y="16" text-anchor="middle" dominant-baseline="central">${l.pct == null ? '--' : l.pct >= 100 ? '99+' : l.pct}</text></svg>`;
 };
 
