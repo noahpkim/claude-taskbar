@@ -124,7 +124,12 @@ fn statusline_without_original_posts_authenticated_usage_and_context_silently() 
     let body = br#"{"session_id":"s","context_window":{"used_percentage":42.7},
         "rate_limits":{"five_hour":{"used_percentage":85.2,"resets_at":1900000000},
         "seven_day":{"used_percentage":23,"resets_at":1900020000}}}"#;
-    let out = run_statusline(&claude_taskbar::config::dir(), body);
+    let dir = std::env::temp_dir().join(claude_taskbar::config::random_hex32());
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::copy(claude_taskbar::config::dir().join("endpoint.json"), dir.join("endpoint.json")).unwrap();
+    std::fs::write(dir.join("statusline-orig.json"), r#"{"command":null}"#).unwrap(); // nothing to run
+    let out = run_statusline(&dir, body);
+    let _ = std::fs::remove_dir_all(&dir);
     assert!(out.status.success() && out.stdout.is_empty() && out.stderr.is_empty());
     let s = snap();
     assert_eq!(s.sessions[0].context_pct, Some(43));

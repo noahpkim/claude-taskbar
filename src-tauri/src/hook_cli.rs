@@ -251,10 +251,17 @@ fn forward(codex: bool) -> Option<()> {
     post(addr, "/h", &token, payload.to_string().as_bytes()).ok()
 }
 
-fn original_statusline(raw: &[u8]) -> Option<i32> {
+/// Exit code of the user's original statusLine command; 1 if its record is unreadable or it cannot be launched.
+fn original_statusline(dir: &std::path::Path, raw: &[u8]) -> i32 {
+    // uninstall renames the record to .old so wrappers already running still find it
+    let read = || ["statusline-orig.json", "statusline-orig.json.old"].iter().find_map(|n| std::fs::read(dir.join(n)).ok());
+    let Some(saved) = read().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { return 1 };
+    if saved["command"].is_null() { return 0; }
+    run_original(&saved, raw).unwrap_or(1)
+}
+
+fn run_original(saved: &Value, raw: &[u8]) -> Option<i32> {
     use std::process::{Command, Stdio};
-    let bytes = std::fs::read(config::dir().join("statusline-orig.json")).ok()?;
-    let saved: Value = serde_json::from_slice(&bytes).ok()?;
     let command = saved["command"].as_str()?;
     #[cfg(windows)]
     let mut shell = {
@@ -284,7 +291,7 @@ pub fn statusline() -> i32 {
         }
         let _ = tx.send(());
     });
-    let code = original_statusline(&raw).unwrap_or(0);
+    let code = original_statusline(&config::dir(), &raw);
     let _ = rx.recv_timeout(Duration::from_secs(1).saturating_sub(start.elapsed()));
     code
 }
@@ -311,6 +318,22 @@ pub fn run(codex: bool) {
 mod tests {
     use super::*;
     fn p(pid: u32, ppid: u32, name: &str) -> Proc { Proc { pid, ppid, name: name.into() } }
+
+    #[test] fn statusline_passes_exit_code_and_fails_closed() {
+        let d = std::env::temp_dir().join(format!("ct-sl-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        assert_eq!(original_statusline(&d, b"{}"), 1, "missing record");
+        std::fs::write(d.join("statusline-orig.json"), b"not json").unwrap();
+        assert_eq!(original_statusline(&d, b"{}"), 1, "unreadable record");
+        std::fs::write(d.join("statusline-orig.json"), json!({"command": "exit 37"}).to_string()).unwrap();
+        assert_eq!(original_statusline(&d, b"{}"), 37);
+        std::fs::rename(d.join("statusline-orig.json"), d.join("statusline-orig.json.old")).unwrap();
+        assert_eq!(original_statusline(&d, b"{}"), 37, "falls back to .old");
+        std::fs::write(d.join("statusline-orig.json.old"), json!({"command": 5}).to_string()).unwrap();
+        assert_eq!(original_statusline(&d, b"{}"), 1, "bad command");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test] fn codex_payload_overrides_startup_source() {
         let raw = br#"{"source":"startup","hook_event_name":"SessionStart","session_id":"x"}"#;

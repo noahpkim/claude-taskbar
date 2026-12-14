@@ -84,6 +84,21 @@ fn statusline_preserves_other_edits_and_refuses_to_overwrite_a_new_command() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+#[test]
+fn statusline_reinstall_after_uninstall_keeps_record_for_running_wrappers() {
+    let (dir, path) = copy_of("settings_no_hooks.json");
+    let cfg = claude_taskbar::config::Config { statusline_tap: true, ..Default::default() };
+    install_statusline(&path, &dir, &plan().exe, &cfg, true).unwrap();
+    let record = fs::read(dir.join("statusline-orig.json")).unwrap();
+    uninstall_statusline(&path, &dir, &cfg, true).unwrap();
+    assert_eq!(fs::read(dir.join("statusline-orig.json.old")).unwrap(), record);
+    assert!(install_statusline(&path, &dir, &plan().exe, &cfg, true).unwrap().changed);
+    assert!(dir.join("statusline-orig.json").is_file());
+    uninstall_statusline(&path, &dir, &cfg, true).unwrap();
+    assert_eq!(json(&path)["statusLine"], json(&fixture("settings_no_hooks.json"))["statusLine"]);
+    fs::remove_dir_all(dir).unwrap();
+}
+
 fn ours(h: &Value) -> bool {
     h["url"].as_str().is_some_and(|u| u.starts_with("http://127.0.0.1:") && u.contains("/h"))
         || h["command"].as_str().is_some_and(|c| c.contains("claude-taskbar.exe"))

@@ -206,6 +206,14 @@ fn commit(path: &Path, source: Source, edit: &dyn Fn(&mut Map<String, Value>) ->
 fn commit_key(path: &Path, source: Source, key: &str,
     edit: impl Fn(&Loaded, &mut Map<String, Value>) -> Result<(Vec<String>, Vec<u8>), InstallError>,
 ) -> Result<Report, InstallError> {
+    commit_key_with(path, source, key, edit, &|| {})
+}
+
+/// `before_replace` runs right after the backup, before the final bytes check (a test seam).
+fn commit_key_with(path: &Path, source: Source, key: &str,
+    edit: impl Fn(&Loaded, &mut Map<String, Value>) -> Result<(Vec<String>, Vec<u8>), InstallError>,
+    before_replace: &dyn Fn(),
+) -> Result<Report, InstallError> {
     for attempt in 0..2 {
         let l = load(path)?;
         let mut new_root = l.root.clone();
@@ -231,6 +239,9 @@ fn commit_key(path: &Path, source: Source, key: &str,
             let now = fs::metadata(path).ok().and_then(|m| Some((m.len(), m.modified().ok()?)));
             if now != l.stamp { return Err(InstallError::Conflict); }
             let bak = l.raw.as_deref().map(|r| backup(path, r)).transpose()?;
+            before_replace();
+            // The backup copy takes time: re-read so an edit made meanwhile is never overwritten.
+            if fs::read(path).ok() != l.raw { return Err(InstallError::Conflict); }
             fs::rename(&tmp, path)?;
             Ok(bak)
         })();
@@ -287,11 +298,8 @@ pub fn install_statusline(settings: &Path, dir: &Path, exe: &Path, cfg: &crate::
             text.insert_str(text.find('{').unwrap() + 1, &format!("\"statusLine\":{line}{comma}"));
         }
         root.insert("statusLine".into(), line);
-        if saved.try_exists()? {
-            if fs::read(&saved)? != record.as_bytes() { return Err(InstallError::Conflict); }
-        } else {
-            crate::config::write_atomic(&saved, record.as_bytes())?;
-        }
+        // Not wrapped here, so any record on disk is stale (e.g. kept as a leftover); replace it.
+        crate::config::write_atomic(&saved, record.as_bytes())?;
         Ok((vec!["statusLine".into()], text.into_bytes()))
     })
 }
@@ -329,7 +337,8 @@ pub fn uninstall_statusline(settings: &Path, dir: &Path, cfg: &crate::config::Co
         }
         Ok((vec!["statusLine".into()], text.into_bytes()))
     })?;
-    fs::remove_file(saved)?;
+    // Keep the record for wrappers already running.
+    fs::rename(&saved, dir.join("statusline-orig.json.old"))?;
     Ok(report)
 }
 
@@ -392,4 +401,28 @@ pub(crate) fn status_for(settings: &Path, plan: &InstallPlan, source: Source) ->
     }
     Ok(if !any { InstallStatus::NotInstalled } else if stale { InstallStatus::PortOrTokenStale }
        else if !missing.is_empty() { InstallStatus::Partial(missing) } else { InstallStatus::Installed })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn external_edit_before_replace_conflicts_without_writing() {
+        let dir = std::env::temp_dir().join(format!("ct-race-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        fs::write(&path, "{\"a\":1}").unwrap();
+        let n = std::cell::Cell::new(0);
+        // changes on every attempt, so the retry also loses the race
+        let external = || { n.set(n.get() + 1); format!("{{\"a\":1,\"n\":{}}}", n.get()) };
+        let r = commit_key_with(&path, Source::Claude, "statusLine", |l, root| {
+            root.insert("statusLine".into(), json!({"type": "command"}));
+            Ok((vec![], serialize(root, &l.indent, l.newline)))
+        }, &|| fs::write(&path, external()).unwrap());
+        assert!(matches!(r, Err(InstallError::Conflict)));
+        assert_eq!(fs::read_to_string(&path).unwrap(), format!("{{\"a\":1,\"n\":{}}}", n.get()));
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
