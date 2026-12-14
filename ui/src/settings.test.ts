@@ -20,8 +20,12 @@ describe('settings form', () => {
       getElementById: (id: string) => id === 'form' ? form : id === 'accs' ? accs : { addEventListener: vi.fn() } });
     vi.doMock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
     vi.doMock('@tauri-apps/api/core', () => ({ invoke: (cmd: string) => {
-      if (cmd === 'get_snapshot') return { sessions: [{ project: 'api' }] };
-      if (cmd === 'get_settings') return defaults;
+      if (cmd === 'get_snapshot') return { sessions: [
+        { project: 'api', source: 'claude' },
+        { project: 'api', source: 'codex' },
+        { project: 'robot', source: 'codex' },
+      ] };
+      if (cmd === 'get_settings') return { ...defaults, accessories: { robot: 'crown' } };
       if (cmd === 'set_settings') return new Promise(() => {});
       return [];
     } }));
@@ -31,7 +35,8 @@ describe('settings form', () => {
       const change = form.addEventListener.mock.calls.find(([name]) => name === 'change')![1];
       const toggle = (checked: boolean) => change({ target: { id: 'accessoriesEnabled', type: 'checkbox', checked } });
       toggle(true);
-      expect(accs.innerHTML).toContain('data-project="api"');
+      expect(accs.innerHTML.match(/aria-label="Accessory for api"/g)).toHaveLength(1);
+      expect(accs.innerHTML).not.toContain('data-project="robot"');
       toggle(false);
       expect(accs.innerHTML).toBe('');
     } finally {
@@ -105,14 +110,13 @@ describe('accessory override', () => {
   it('ignores unknown names and projects that are not live', () => {
     expect(assignAccessories(ss, undefined, { a: 'tophat', ghost: 'crown' })).toEqual(assignAccessories(ss));
   });
-  it('picker lists live and overridden projects; Auto clears the override', () => {
-    const s = applyAccessory({ ...defaults, accessoriesEnabled: true }, 'old', 'crown');
+  it('picker applies saved choices to live projects and Auto clears the override', () => {
+    const s = applyAccessory({ ...defaults, accessoriesEnabled: true }, 'api', 'crown');
     const h = accessoriesHtml(s, ['api']);
     expect(h).toContain('data-project="api"');
-    expect(h).toContain('data-project="old"');
-    expect(h.match(/data-acc="crown"[^>]*>/g)![1]).toContain('aria-pressed="true"'); // old wears the crown
-    expect(applyAccessory(s, 'old', null).accessories).toEqual({});
-    expect(accessoriesHtml({ ...defaults, accessoriesEnabled: true }, [])).toBe('');
+    expect(h).toMatch(/data-acc="crown"[^>]*aria-pressed="true"/);
+    expect(applyAccessory(s, 'api', null).accessories).toEqual({});
+    expect(accessoriesHtml(s, [])).toBe('');
     expect(accessoriesHtml({ ...s, accessoriesEnabled: false }, ['api'])).toBe(''); // gate: hidden when off
   });
 });

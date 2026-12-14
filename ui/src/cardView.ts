@@ -49,7 +49,7 @@ export function cardHtml(s: SessionView, now: number, dpr: number, spend?: Sessi
   const names = subagentNames(s.subagents.slice(0, 6));
   const subs = s.subagents.slice(0, 6).map((a, i) => `${pipSprite(`mini-${miniKind(a.state)}`, 14, dpr, source)}<span class="t" title="${esc(names[i])}">${esc(names[i])}</span><span class="s">${LABEL[a.state]}</span><span class="e">${mmss(now - a.startedAtMs)}</span>`).join('');
   const hint = need ? 'Click to answer in the terminal' : s.canFocus ? 'Click to open this terminal' : 'Click to look for this terminal (best effort)';
-  return `<div class="hd"><b>${accessoriesShown() ? `<i class="ai" style="--px:${spritePx(12, dpr)}px;background-image:url(sprites/acc/icon-${ACCESSORIES[sharedAccessory(all, s.project)]}.png)"></i>` : ''}<span class="project">${esc(s.project)}</span>${source === 'codex' ? '<small class="codex">Codex</small>' : ''}</b><span class="st${need ? ' need' : ''}">${LABEL[s.state]}${turn}</span></div>`
+  return `<div class="hd"><b>${source !== 'codex' && accessoriesShown() ? `<i class="ai" style="--px:${spritePx(12, dpr)}px;background-image:url(sprites/acc/icon-${ACCESSORIES[sharedAccessory(all, s.project)]}.png)"></i>` : ''}<span class="project">${esc(s.project)}</span>${source === 'codex' ? '<small class="codex">Codex</small>' : ''}</b><span class="st${need ? ' need' : ''}">${LABEL[s.state]}${turn}</span></div>`
     + (tool ? `<div class="tool" title="${esc(tool)}">${esc(tool)}</div>` : '')
     + `<div class="meta">${meta}</div>`
     + burnRow(s, dpr)

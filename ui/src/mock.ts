@@ -1,4 +1,4 @@
-// Browser-only dev mode: ?mock[&states=needs-permission,typing,...][&theme=light][&budget=360][&usage=unavailable|stale][&subs=N][&long=1][&usage=93][&hooks=installed|outdated|not-installed|failed][&ctx=45,75,95][&hot=0][&dock=left|right|float|top][&monitors=2][&card=0][&unseen=1][&wait=4][&react=commit|push|tests][&accs=api-server:crown][&style=a|c|d]
+// Browser-only dev mode: ?mock[&states=needs-permission,typing,...][&src=claude,codex,...][&cx=31][&theme=light][&budget=360][&usage=unavailable|stale][&subs=N][&long=1][&usage=93][&hooks=installed|outdated|not-installed|failed][&ctx=45,75,95][&hot=0][&dock=left|right|float|top][&monitors=2][&card=0][&unseen=1][&wait=4][&react=commit|push|tests][&accs=api-server:crown][&style=a|c|d]
 import { mockIPC } from '@tauri-apps/api/mocks';
 import fixture from '../../src-tauri/tests/fixtures/snapshot.example.json';
 import type { AgentState, Settings, Snapshot, Stats } from './contract';
@@ -27,6 +27,13 @@ export async function installMock() {
 
   const states = q.get('states') === 'none' ? [] : (q.get('states')?.split(',') as AgentState[] | undefined);
   if (states) snap.sessions = states.map((state, i) => ({ ...snap.sessions[0], id: `m${i}`, project: (q.get('long') ? LONG : NAMES)[i % 6], state, startedAtMs: snap.sessions[0].startedAtMs + i }));
+  const sources = q.get('src')?.split(',');
+  if (sources) snap.sessions.forEach((session, i) => { session.source = sources[i]?.trim() === 'codex' ? 'codex' : 'claude'; });
+  const cx = q.get('cx')?.trim();
+  if (cx && Number.isFinite(+cx)) {
+    const pct = +cx;
+    snap.codexUsage = { fiveHour: { pct, precise: pct, resetsAtMs: null }, sevenDay: null, observedAtMs: Date.now(), ageMs: 0, stale: false };
+  }
   if (q.get('subs')) for (const s of snap.sessions) s.subagents = Array.from({ length: +q.get('subs')! }, (_, i) => ({ ...fixture.sessions[0].subagents[0], id: `a${i}`, label: ['Search auth middleware', null, 'Review the migration plan and list risky changes'][i % 3], type: ['general-purpose', 'explore', 'plan'][i % 3], state: (['searching', 'running', 'thinking'] as const)[i % 3], tool: null, startedAtMs: Date.now() - 42_000 * (i + 1) }));
   if (q.get('theme')) snap.theme = q.get('theme') as Snapshot['theme'];
   if (q.get('budget')) snap.budgetPx = +q.get('budget')!;

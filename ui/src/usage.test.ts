@@ -1,11 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import fixture from '../../src-tauri/tests/fixtures/snapshot.example.json';
 import type { Snapshot, Stats, UsageView } from './contract';
 import { codexStale, codexTip, fmtDuration, meter, meterModel, recentCodex } from './usage';
 import { cardHtml, subagentName, subagentNames } from './cardView';
 import { statsHtml } from './statsView';
 import { meterHtml } from './render';
-import { buildLayout, RESET_CHIP } from './layout';
+import { buildLayout, publishAccessories, RESET_CHIP } from './layout';
 
 const snap = fixture as unknown as Snapshot;
 const now = snap.usage.fetchedAtMs!;
@@ -53,6 +53,22 @@ describe('usage meter', () => {
 });
 
 describe('hover card', () => {
+  it('shows the accessory only for an opted-in Claude session', () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value) });
+    try {
+      const claude = { ...snap.sessions[0], source: 'claude' as const };
+      const picks = new Map([[claude.project, 0]]);
+      expect(cardHtml(claude, now, 1)).not.toContain('class="ai"');
+      publishAccessories(picks, false);
+      expect(cardHtml(claude, now, 1)).not.toContain('class="ai"');
+      publishAccessories(picks, true);
+      expect(cardHtml(claude, now, 1)).toContain('class="ai"');
+      expect(cardHtml({ ...claude, source: 'codex' }, now, 1)).not.toContain('class="ai"');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it('labels Codex sessions and uses their minis', () => {
     const session = { ...snap.sessions[0], source: 'codex' as const };
     const h = cardHtml(session, now, 1);
@@ -150,12 +166,12 @@ describe('meter model', () => {
   it('reserves exactly the reset chip of the highest visible 5h window, Claude first on ties', () => {
     const width = (s: Snapshot) => buildLayout({ ...s, budgetPx: 1000 }, [], undefined, {}, now).width;
     const both = { ...at(42), codexUsage: high };
-    expect(width(both) - width(at(42))).toBe(RESET_CHIP);
+    expect(width(both) - width(at(42))).toBe(8 + RESET_CHIP);
     expect(meterModel({ ...at(75), codexUsage: high }, now)).toMatchObject({ big: 95, chip: '10m' });
     expect(meterModel({ ...at(95), codexUsage: high }, now).chip).toBe('1h 12m');
     const unknown = { ...at(75), codexUsage: { ...high, fiveHour: { ...high.fiveHour, resetsAtMs: null } } };
     expect(meterModel(unknown, now).chip).toBe('');
-    expect(width(unknown)).toBe(width(at(42)));
+    expect(width(unknown)).toBe(width(at(42)) + 8);
   });
   it('keeps Codex resets and weekly details alongside a Claude error', () => {
     const m = meterModel({ ...snap, usage: { ...snap.usage, status: 'unavailable', reason: 'no-token', fetchedAtMs: null, fiveHour: null, sevenDay: null }, codexUsage: high }, now);
@@ -192,7 +208,9 @@ describe('meter model', () => {
     expect(html).toContain('class="mk codex"');
     expect(meterHtml(both, style, false, now + 5 * 3600_000)).not.toContain('class="mk ');
   });
-  it('unavailable shows no number', () => {
-    expect(meterModel({ ...snap, codexUsage: null, usage: { ...snap.usage, status: 'unavailable', fiveHour: null, reason: 'network' } }, now).big).toBeNull();
+  it.each(['a', 'd'])('unavailable in %s uses the same value slot as the percentage number', style => {
+    const unavailable = { ...snap, codexUsage: null, usage: { ...snap.usage, status: 'unavailable', fiveHour: null, reason: 'network' } } as const;
+    expect(meterHtml(unavailable, style, false, now)).toContain('<span class="num"><b>--</b></span>');
+    expect(meterHtml(at(42), style, false, now)).toContain('<span class="num"><b>42</b><i>%</i></span>');
   });
 });

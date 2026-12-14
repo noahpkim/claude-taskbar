@@ -28,10 +28,10 @@ export function order(sessions: SessionView[], prev: string[] = []): SessionView
   return [...sessions].sort((a, b) => (pos(a.id) - pos(b.id)) || (a.startedAtMs - b.startedAtMs));
 }
 
-/** Strip meter width per style (design STYLE.md "Meter styles"): A lanes 84, C rings 32/88, D pill 84+24; the reset chip (8 + 44) only in A/D at 70%+. */
+/** A lanes use 76/84 px, C rings 32/88, and D adds 24 px of padding around A. */
 export const RESET_CHIP = 52;
 export function meterWidth(style: MeterStyle, codex: boolean, reset: boolean): number {
-  return style === 'c' ? (codex ? 88 : 32) : (style === 'd' ? 108 : 84) + (reset ? RESET_CHIP : 0);
+  return style === 'c' ? (codex ? 88 : 32) : (codex ? 84 : 76) + (style === 'd' ? 24 : 0) + (reset ? RESET_CHIP : 0);
 }
 const PAD = 12, GAP = 16, SLOT_GAP = 10, MORE = 28, BADGE = 24, SLOT_PAD = 8, MINI_GAP = 2;
 /** A single subagent always shows its own mini; the count badge is for two or more. */
@@ -85,7 +85,7 @@ export function cardHeight(s: SessionView): number {
 const ACC_KEY = 'projectAccessories';
 export const publishAccessories = (m: Map<string, number>, on = true) => { try { localStorage.setItem(ACC_KEY, JSON.stringify([...m])); localStorage.setItem(ACC_KEY + 'On', String(on)); } catch { /* storage unavailable: card falls back to its own assignment */ } };
 /** Whether the strip draws accessories (the card shows the icon only then); unknown = yes. */
-export const accessoriesShown = () => { try { return localStorage.getItem(ACC_KEY + 'On') !== 'false'; } catch { return true; } };
+export const accessoriesShown = () => { try { return localStorage.getItem(ACC_KEY + 'On') === 'true'; } catch { return false; } };
 export function sharedAccessory(sessions: SessionView[], project: string): number {
   try { const m = new Map<string, number>(JSON.parse(localStorage.getItem(ACC_KEY) ?? '[]')); if (m.has(project)) return m.get(project)!; } catch { /* fall through */ }
   return assignAccessories(sessions).get(project) ?? 0;
@@ -110,7 +110,7 @@ export function buildLayout(snap: Snapshot, prev: string[] = [], prevAcc?: Map<s
   let shown = Math.min(MAX_SLOTS, all.length);
   for (let step = 0; ; step++) {
     const foldMinis = step >= 2, hideReset = step >= 3;
-    const showCodex = !!codex; // a lane/ring inside the meter, no extra width in A/D
+    const showCodex = !!codex;
     if (step > lastMeterStep) shown--; // c4: fold lowest urgency into +N
     // urgency only picks WHICH slots stay visible (needs-you never folds into +N); they keep their stable order
     const urg = (s: Slot) => (s.amber ? -1 : RANK[s.state]);

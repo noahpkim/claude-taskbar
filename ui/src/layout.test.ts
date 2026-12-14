@@ -56,7 +56,7 @@ describe('accessories', () => {
     const one = { id: 'x', type: 't', state: 'running' as AgentState, tool: null, startedAtMs: 0, label: null };
     const l = buildLayout(withSessions([sess('a', 'typing', 0, [one, { ...one, id: 'y' }]), sess('b', 'thinking')]));
     expect(l.slots.map(s => s.width)).toEqual([8 + 24 + 2 + 28, 8 + 24]);
-    expect(l.width).toBe(12 + 84 + 16 + 62 + 10 + 32);
+    expect(l.width).toBe(12 + 76 + 16 + 62 + 10 + 32);
   });
 });
 
@@ -115,7 +115,7 @@ describe('name captions', () => {
     expect(captions([{ ...sess('api', 'needs-permission'), waitingSinceMs: 0 }]).slots[0].caption).toBeUndefined();
   });
   it('drops names at c1 before folding minis or hiding the reset', () => {
-    const l = captions([short], 12 + 84 + 16 + 58 - 1);
+    const l = captions([short], 12 + 76 + 16 + 58 - 1);
     expect(l.slots[0].caption).toBeUndefined();
     expect(l).toMatchObject({ foldMinis: false, hideReset: false });
   });
@@ -124,31 +124,30 @@ describe('name captions', () => {
 describe('shrink ladder', () => {
   const three = ['a', 'b', 'c'].map(id => sess(id, 'typing'));
   const at = (budgetPx: number) => buildLayout(withSessions(three, budgetPx));
-  it('reserves both identity markers for paired rings and keeps lane width fixed', () => {
-    expect(meterWidth('a', true, false)).toBe(meterWidth('a', false, false));
-    expect([meterWidth('c', false, false), meterWidth('c', true, false), meterWidth('d', false, false)]).toEqual([32, 88, 108]);
-    expect(meterWidth('a', false, true)).toBe(84 + RESET_CHIP);
+  it.each([['a', 76, 84], ['c', 32, 88], ['d', 100, 108]] as const)('only reserves marker space in %s when Codex is recent', (style, single, paired) => {
+    expect(meterWidth(style, false, false)).toBe(single);
+    expect(meterWidth(style, true, false)).toBe(paired);
   });
   it('the reset chip only costs width from 70% and is the first thing dropped', () => {
     const hot = { ...withSessions(three, 1000), usage: { ...snap.usage, fiveHour: { ...snap.usage.fiveHour!, pct: 80, resetsAtMs: Date.now() + 3600_000 } } };
     expect(buildLayout(hot).width - buildLayout({ ...hot, budgetPx: 1000, usage: snap.usage }).width).toBe(RESET_CHIP);
-    expect(buildLayout({ ...hot, budgetPx: 228 + RESET_CHIP - 1 }).hideReset).toBe(true);
+    expect(buildLayout({ ...hot, budgetPx: 220 + RESET_CHIP - 1 }).hideReset).toBe(true);
   });
   it('never exceeds the budget, from full down to meter only', () => {
     for (let b = 0; b <= 440; b++) expect(at(b).width).toBeLessThanOrEqual(b);
   });
   it.each([
     // budget, visible Pips, hidden count on chip, compact meter
-    [228, 3, null, false],
-    [227, 2, 1, true],
-    [224, 2, 1, true],
-    [223, 1, 2, true],
-    [182, 1, 2, true],
-    [181, 1, null, true],
-    [144, 1, null, true],
-    [143, 0, null, false],
-    [96, 0, null, false],
-    [95, 0, null, true],
+    [220, 3, null, false],
+    [219, 2, 1, true],
+    [216, 2, 1, true],
+    [215, 1, 2, true],
+    [174, 1, 2, true],
+    [173, 1, null, true],
+    [136, 1, null, true],
+    [135, 0, null, false],
+    [88, 0, null, false],
+    [87, 0, null, true],
   ] as const)('fits the correct step at %i px', (budget, visible, count, compact) => {
     const l = at(budget);
     expect(l.slots).toHaveLength(visible);
@@ -157,8 +156,8 @@ describe('shrink ladder', () => {
     expect(l.hideReset).toBe(compact);
   });
   it('counts the mini on the last Pip before switching to meter only', () => {
-    expect(buildLayout(withSessions([snap.sessions[0]], 160)).slots).toHaveLength(1);
-    expect(buildLayout(withSessions([snap.sessions[0]], 159)).meterOnly).toBe(true);
+    expect(buildLayout(withSessions([snap.sessions[0]], 152)).slots).toHaveLength(1);
+    expect(buildLayout(withSessions([snap.sessions[0]], 151)).meterOnly).toBe(true);
   });
 });
 

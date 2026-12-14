@@ -10,7 +10,7 @@ app.innerHTML = '<div id="form"></div><div id="pos"></div><div id="accs"></div><
 const form = document.getElementById('form')!, accsEl = document.getElementById('accs')!, posEl = document.getElementById('pos')!, hooksEl = document.getElementById('hooks')!, msg = document.getElementById('msg')!;
 let current: Settings | null = null;
 let monitors: Monitor[] = [];
-let projects: string[] = []; // projects of the live sessions
+let projects: string[] = []; // projects of live Claude sessions
 let hooks: HooksStatus = { state: 'not-installed', text: '' };
 
 function drawForm(s: Settings) {
@@ -81,8 +81,8 @@ async function start() {
   const onSnap = (s: Snapshot | null) => {
     if (!s) return;
     document.documentElement.dataset.theme = s.theme;
-    const p = [...new Set(s.sessions.map(x => x.project))];
-    if (p.join('\n') !== projects.join('\n')) { projects = p; drawAccs(); }
+    const p = [...new Set(s.sessions.filter(x => x.source === 'claude').map(x => x.project))];
+    if (p.length !== projects.length || p.some((project, i) => project !== projects[i])) { projects = p; drawAccs(); }
   };
   await listen<Snapshot>('snapshot', e => onSnap(e.payload));
   onSnap(await invoke<Snapshot | null>('get_snapshot'));
