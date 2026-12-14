@@ -1,18 +1,22 @@
 # claude-taskbar
 
-Track Claude Code and Codex usage and jump to waiting sessions from the Windows 11 taskbar.
+[![CI](https://github.com/noahpkim/claude-taskbar/actions/workflows/ci.yml/badge.svg)](https://github.com/noahpkim/claude-taskbar/actions/workflows/ci.yml)
 
-<img src="design/readme/taskbar.png" width="524" alt="Usage meter with an orange Claude bar and a blue GPT bar, beside Pip wearing headphones">
+**Your AI coding agents live on your Windows taskbar.**
 
-<img src="design/popover.png" width="640" alt="Usage popover with Claude and GPT five-hour and weekly limits, in dark and light themes">
+Watch Claude Code and Codex work, see the moment one needs you, and jump back into the right terminal with one click.
+
+<img src="design/readme/taskbar.png" width="524" alt="Usage meter with an orange Claude bar and a blue Codex bar, beside Pip wearing headphones">
+
+<img src="design/popover.png" width="640" alt="Usage popover with Claude and Codex five-hour and weekly limits, in dark and light themes">
 
 ## Why keep it on the taskbar?
 
 - **Spot permission prompts.** The waiting session turns amber. Jump straight to its window and answer there.
 - **Know when to come back.** Get a chime or a Windows notification when a task finishes.
-- **Plan your next run.** Check five-hour and weekly usage for Claude and GPT. If you reach your warning threshold, you can get a notification when the five-hour limit resets.
+- **Plan your next run.** Check five-hour and weekly usage for Claude and Codex. If you reach your warning threshold, you can get a notification when the five-hour limit resets.
 
-Pip is the little orange character for each Claude Code session. Codex gets a silver robot. GPT jobs launched from Claude Code appear as drones beside Pip.
+Pip is the little orange character for each Claude Code session. Codex gets a silver robot. Codex jobs launched from Claude Code appear as drones beside Pip.
 
 | Commit | Push | Tests pass | Finished while you were away |
 | :---: | :---: | :---: | :---: |
