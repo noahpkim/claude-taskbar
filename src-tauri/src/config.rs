@@ -18,6 +18,7 @@ pub enum Placement { #[default] Auto, Left, Right }
 #[serde(default, rename_all = "camelCase")]
 pub struct Config {
     pub port: u16, pub token: String, pub first_run_done: bool,
+    pub hooks_prompted: bool,
     pub statusline_tap: bool,
     // Settings window (ARCHITECTURE 15.1)
     pub sounds_permission: bool, pub sounds_done: bool,
@@ -37,7 +38,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config { placement: Placement::Auto, monitor: None, float_positions: Default::default(),
-            port: 47800, token: String::new(), first_run_done: false, sounds_permission: true, sounds_done: true,
+            port: 47800, token: String::new(), first_run_done: false, hooks_prompted: false, sounds_permission: true, sounds_done: true,
             toast_permission: true, toast_done: true, toast_usage: true, usage_warn_pct: 80, accessories: Default::default(),
             accessories_enabled: false, meter_style: MeterStyle::A, statusline_tap: false }
     }
@@ -157,6 +158,13 @@ mod tests {
         let c = load_in(&dir);
         std::fs::remove_dir_all(dir).unwrap();
         c
+    }
+    #[test] fn hooks_prompted_defaults_off_and_survives_uninstall() {
+        let mut c = load_json(r#"{"firstRunDone":true}"#);
+        assert!(!c.hooks_prompted);
+        c.hooks_prompted = true;
+        c.first_run_done = false;
+        assert!(load_json(&serde_json::to_string(&c).unwrap()).hooks_prompted);
     }
     #[test] fn legacy_config_with_accessories_enables_them() {
         let c = load_json(r#"{"accessories":{"api":"headphones"}}"#);

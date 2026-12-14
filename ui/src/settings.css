@@ -30,6 +30,7 @@ button:disabled { opacity: .5; cursor: default; }
 .stat.none { color: var(--text-2); } .stat.none i { background: var(--text-3); }
 .err { color: var(--crit); font-size: 12px; line-height: 15px; padding: 0 12px 8px; }
 .foot { margin-top: 4px; color: var(--text-2); font-size: 12px; }
+.foot + .card { margin-top: 4px; }
 #msg { color: var(--crit); font-size: 12px; min-height: 15px; }
 /* accessory picker */
 .r.acc { gap: 4px; min-height: 40px; }

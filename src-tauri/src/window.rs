@@ -440,8 +440,8 @@ pub fn card_ready(app: &AppHandle) {
     if CARD_STATS.load(SeqCst) { if let Ok(h) = win.hwnd() { unsafe { SetForegroundWindow(h.0 as isize); } } }
 }
 
-/// Tray "Settings…": a normal window (focus, taskbar button, not topmost) created on open and destroyed on close.
-pub fn open_settings(app: &AppHandle) {
+/// Settings is created on open and destroyed on close.
+pub fn open_settings(app: &AppHandle, prompt: bool) {
     let app = app.clone();
     // building a window from the menu callback can deadlock, so hop to the async runtime like show_card does
     tauri::async_runtime::spawn(async move {
@@ -454,7 +454,13 @@ pub fn open_settings(app: &AppHandle) {
         let b = tauri::WebviewWindowBuilder::new(&app, "settings", tauri::WebviewUrl::App("settings.html".into()))
             .title("Claude Taskbar settings").inner_size(420.0, 600.0).resizable(false).maximizable(false).center()
             .additional_browser_args(BROWSER_ARGS);
-        if let Err(e) = b.build() { crate::app::log(&format!("settings window: {e}")); }
+        if let Err(e) = b.build() { crate::app::log(&format!("settings window: {e}")); return; }
+        if prompt {
+            let ctx = app.state::<Arc<crate::app::Ctx>>();
+            let mut cfg = ctx.cfg.lock().unwrap();
+            cfg.hooks_prompted = true;
+            if let Err(e) = crate::config::save(&cfg) { crate::app::log(&format!("save hooks prompt: {e}")); }
+        }
     });
 }
 

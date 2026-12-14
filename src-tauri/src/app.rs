@@ -59,7 +59,7 @@ fn jump_to_session(s: &Shared) {
     log(&format!("Ctrl+Alt+J {id}: window={w:?} -> {r:?}"));
 }
 #[tauri::command]
-fn open_settings(app: tauri::AppHandle) { window::open_settings(&app) }
+fn open_settings(app: tauri::AppHandle) { window::open_settings(&app, false) }
 // async: creating a window from a sync command can deadlock on Windows
 #[tauri::command]
 async fn show_card(app: tauri::AppHandle, req: window::CardRequest) { window::show_card(&app, &req) }
@@ -133,6 +133,20 @@ fn install_hooks(ctx: State<Arc<Ctx>>) -> HooksStatus { hooks_status_of(&change_
 #[tauri::command]
 fn uninstall_hooks(ctx: State<Arc<Ctx>>) -> HooksStatus { hooks_status_of(&change_hooks(&ctx, false)) }
 
+fn should_prompt_hooks(hooks: &hooks_ctl::HooksState, prompted: bool) -> bool {
+    !prompted && *hooks == hooks_ctl::HooksState::NotInstalled
+}
+
+#[test]
+fn prompt_only_once_for_missing_hooks() {
+    use hooks_ctl::HooksState::*;
+    assert!(should_prompt_hooks(&NotInstalled, false));
+    assert!(!should_prompt_hooks(&NotInstalled, true));
+    for state in [Installed, Outdated, Failed("invalid settings".into())] {
+        assert!(!should_prompt_hooks(&state, false));
+    }
+}
+
 pub fn run() {
     if !crate::win32::single_instance() { return; } // already running: exit quietly
     tauri::Builder::default()
@@ -160,6 +174,7 @@ pub fn run() {
             let settings = hooks_ctl::settings_path();
             if let Some(r) = hooks_ctl::repair_if_approved(&settings, &cfg) { log(&format!("hook repair: {r:?}")); }
             let hooks = hooks_ctl::state(&settings, &hooks_ctl::plan(&cfg));
+            let prompt = should_prompt_hooks(&hooks, cfg.hooks_prompted);
 
             let ctx = Arc::new(Ctx { cfg: Mutex::new(cfg), tx: tx.clone(), note: Mutex::new(note.clone()), tray: Default::default() });
             match tray::init(app.handle(), ctx.clone(), hooks, note) { Ok(t) => { let _ = ctx.tray.set(t); } Err(e) => log(&format!("tray: {e}")) }
@@ -170,6 +185,7 @@ pub fn run() {
             crate::codex_usage::spawn(core.tx.clone(), core.codex_paths.clone());
             crate::usage::spawn(core.tx.clone(), core.activity.clone(), Arc::new(std::sync::atomic::AtomicBool::new(false)));
             app.manage(Shared { core, last });
+            if prompt { window::open_settings(app.handle(), true); }
             let handle = app.handle().clone();
             crate::hotkey::spawn(move || jump_to_session(&handle.state::<Shared>()));
             Ok(())

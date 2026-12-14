@@ -42,7 +42,7 @@ pub fn init(app: &AppHandle, ctx: Arc<Ctx>, hooks: HooksState, note: Option<Stri
 
     app.on_menu_event(move |app, ev| match ev.id().as_ref() {
         "install" | "uninstall" => { crate::app::change_hooks(&ctx, ev.id().as_ref() == "install"); }
-        "settings" => window::open_settings(app),
+        "settings" => window::open_settings(app, false),
         "quit" => app.exit(0),
         _ => {}
     });

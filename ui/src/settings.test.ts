@@ -70,11 +70,19 @@ describe('settings form', () => {
     expect(applyChange(defaults, 'usageWarnPct', 10).usageWarnPct).toBe(50);
     expect(applyChange(defaults, 'usageWarnPct', 87.4).usageWarnPct).toBe(87);
   });
+  it('explains missing hooks above the primary Install button', () => {
+    const help = 'Lets the widget see your Claude Code and Codex sessions. Adds entries to ~/.claude/settings.json and ~/.codex/hooks.json; a backup is kept.';
+    const html = hooksHtml({ state: 'not-installed', text: '' });
+    expect(html).toContain(help);
+    expect(html.indexOf(help)).toBeLessThan(html.indexOf('<button id="install" class="pri">Install</button>'));
+    for (const state of ['installed', 'outdated', 'failed'] as const) {
+      expect(hooksHtml({ state, text: '' })).not.toContain(help);
+    }
+  });
   it('hook buttons follow the status', () => {
     expect(hooksHtml({ state: 'installed', text: '' })).toMatch(/id="uninstall"/);
     expect(hooksHtml({ state: 'installed', text: '' })).not.toMatch(/id="install"/);
     expect(hooksHtml({ state: 'outdated', text: '' })).toContain('Repair');
-    expect(hooksHtml({ state: 'not-installed', text: '' })).toContain('Install');
     const bad = hooksHtml({ state: 'failed', text: '<oops>' });
     expect(bad).toContain('&lt;oops&gt;');
     expect(bad).toContain('role="alert"');
