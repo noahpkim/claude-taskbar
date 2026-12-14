@@ -1,11 +1,12 @@
 // Pure layout: urgency order, stable slots, 5-slot cut, "+N", collapse order (c1..c4).
 import { recentCodex } from './usage';
 import { ctxStage } from './heat';
+import { waitLabel } from './reactions';
 import type { AgentState, MeterStyle, SessionView, Snapshot, SubagentView } from './contract';
 
 export const MAX_SLOTS = 5;
 export type MiniKind = 'asleep' | 'working' | 'thinking' | 'needs-permission' | 'done';
-export interface Slot { source: SessionView['source']; id: string; project: string; acc: number; ctx: number; bat: 0 | 1 | 2 | 3; hot: boolean; state: AgentState; chip: boolean; amber: boolean; minis: MiniKind[]; miniCount: number; childDot: boolean; sweat: boolean; unseen: boolean; waitingSinceMs: number | null; reaction: SessionView['reaction']; width: number }
+export interface Slot { source: SessionView['source']; id: string; project: string; caption?: string; acc: number; ctx: number; bat: 0 | 1 | 2 | 3; hot: boolean; state: AgentState; chip: boolean; amber: boolean; minis: MiniKind[]; miniCount: number; childDot: boolean; sweat: boolean; unseen: boolean; waitingSinceMs: number | null; reaction: SessionView['reaction']; width: number }
 export interface Layout {
   slots: Slot[]; more: { count: number; needsYou: boolean } | null;
   showCodex: boolean; foldMinis: boolean; hideReset: boolean; hideTimer: boolean; meterOnly: boolean; width: number; accs: Map<string, number>;
@@ -27,10 +28,10 @@ export function order(sessions: SessionView[], prev: string[] = []): SessionView
   return [...sessions].sort((a, b) => (pos(a.id) - pos(b.id)) || (a.startedAtMs - b.startedAtMs));
 }
 
-/** Strip meter width per style (design STYLE.md "Meter styles"): A lanes 84, C rings 32/72, D pill 84+24; the reset chip (8 + ~44) only in A/D at 70%+. */
+/** Strip meter width per style (design STYLE.md "Meter styles"): A lanes 84, C rings 32/88, D pill 84+24; the reset chip (8 + 44) only in A/D at 70%+. */
 export const RESET_CHIP = 52;
 export function meterWidth(style: MeterStyle, codex: boolean, reset: boolean): number {
-  return style === 'c' ? (codex ? 72 : 32) : (style === 'd' ? 108 : 84) + (reset ? RESET_CHIP : 0);
+  return style === 'c' ? (codex ? 88 : 32) : (style === 'd' ? 108 : 84) + (reset ? RESET_CHIP : 0);
 }
 const PAD = 12, GAP = 16, SLOT_GAP = 10, MORE = 28, BADGE = 24, SLOT_PAD = 8, MINI_GAP = 2;
 /** A single subagent always shows its own mini; the count badge is for two or more. */
@@ -90,7 +91,7 @@ export function sharedAccessory(sessions: SessionView[], project: string): numbe
   return assignAccessories(sessions).get(project) ?? 0;
 }
 
-export function buildLayout(snap: Snapshot, prev: string[] = [], prevAcc?: Map<string, number>, overrides: Record<string, string> = {}, now = Date.now(), style: MeterStyle = 'a'): Layout {
+export function buildLayout(snap: Snapshot, prev: string[] = [], prevAcc?: Map<string, number>, overrides: Record<string, string> = {}, now = Date.now(), style: MeterStyle = 'a', measureName?: (name: string) => number): Layout {
   const sorted = order(snap.sessions, prev);
   const accs = assignAccessories(snap.sessions, prevAcc, overrides);
   const toSlot = (s: SessionView): Slot => ({
@@ -104,25 +105,30 @@ export function buildLayout(snap: Snapshot, prev: string[] = [], prevAcc?: Map<s
   const empty: Slot = { source: 'claude', id: '', project: '', acc: 0, ctx: 0, bat: 0, hot: false, state: 'asleep', chip: false, amber: false, minis: [], miniCount: 0, childDot: false, sweat: false, unseen: false, waitingSinceMs: null, reaction: null, width: 32 };
   const all = sorted.length ? sorted.map(toSlot) : [empty];
   const codex = recentCodex(snap, now);
-  const lastMeterStep = 2;
+  const lastMeterStep = 3;
   const wantReset = (snap.usage.fiveHour?.pct ?? 0) >= 70 && !!snap.usage.fiveHour?.resetsAtMs; // reset text is only shown from 70%
   const meterW = (hideReset: boolean) => meterWidth(style, !!codex, wantReset && !hideReset);
   let shown = Math.min(MAX_SLOTS, all.length);
   for (let step = 0; ; step++) {
-    const foldMinis = step >= 1, hideReset = step >= 2;
+    const foldMinis = step >= 2, hideReset = step >= 3;
     const showCodex = !!codex; // a lane/ring inside the meter, no extra width in A/D
     if (step > lastMeterStep) shown--; // c4: fold lowest urgency into +N
     // urgency only picks WHICH slots stay visible (needs-you never folds into +N); they keep their stable order
     const urg = (s: Slot) => (s.amber ? -1 : RANK[s.state]);
     const keep = new Set([...all.keys()].sort((i, j) => urg(all[i]) - urg(all[j]) || i - j).slice(0, Math.max(shown, 1)));
     const vis = all.filter((_, i) => keep.has(i));
-    const slots = vis.map(s => ({ ...s, width: baseWidth(s, foldMinis) }));
+    const slots: Slot[] = vis.map(s => ({ ...s, width: baseWidth(s, foldMinis) }));
+    // c1: drop the whole caption row before folding minis. A wait timer owns that row.
+    if (step === 0 && measureName && slots.every(s => s.id && s.project && !waitLabel(s.waitingSinceMs, now)
+        && measureName(s.project) <= Math.max(58, s.width) - SLOT_PAD)) {
+      for (const s of slots) { s.caption = s.project; s.width = Math.max(58, s.width); }
+    }
     const hidden = all.filter((_, i) => !keep.has(i));
     const more = hidden.length ? { count: hidden.length, needsYou: hidden.some(s => s.amber) } : null;
     const contentWidth = PAD + meterW(hideReset) + GAP + slots.reduce((w, s) => w + s.width, 0)
       + SLOT_GAP * (slots.length - 1);
     const width = contentWidth + (more ? SLOT_GAP + MORE : 0);
-    if (width <= snap.budgetPx) return { showCodex, slots, more, foldMinis, hideReset, hideTimer: step >= 2, meterOnly: false, width, accs };
+    if (width <= snap.budgetPx) return { showCodex, slots, more, foldMinis, hideReset, hideTimer: hideReset, meterOnly: false, width, accs };
     if (step >= lastMeterStep && slots.length === 1) {
       // Keep the last Pip until even dropping the overflow chip won't make room.
       if (contentWidth <= snap.budgetPx) {

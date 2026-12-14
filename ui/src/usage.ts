@@ -76,11 +76,10 @@ export interface Lane { kind: 'claude' | 'codex'; pct: number | null; seven: num
 export interface MeterModel {
   lanes: Lane[];        // Claude first; Codex only when it ran in the last 5 h
   big: number | null;   // worst visible 5h value; null = unavailable (shown as "--")
-  chip: string;         // reset countdown ("1h12m"), only from 70% on; '' otherwise
+  chip: string;         // reset countdown ("1h 12m"), only from 70% on; '' otherwise
   stale: boolean; tip: string;
 }
-/** "1h 12m" -> "1h12m" (strip chip). */
-export const chipTime = (ms: number) => fmtDuration(ms).replace(/ /g, '');
+export const chipTime = fmtDuration;
 
 export function meterModel(snap: Snapshot, now: number): MeterModel {
   const u = snap.usage, m = meter(u, now), cx = recentCodex(snap, now);

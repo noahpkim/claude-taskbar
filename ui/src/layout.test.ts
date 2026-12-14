@@ -101,12 +101,32 @@ describe('layout', () => {
   });
 });
 
+describe('name captions', () => {
+  const captions = (sessions: SessionView[], budget = 440) =>
+    buildLayout(withSessions(sessions, budget), [], undefined, {}, 60_000, 'a',
+      name => name === 'wide' ? 50.1 : 50);
+  const short = sess('api', 'typing');
+  it('shows only whole names, including exact fits, or hides the entire row', () => {
+    expect(captions([short]).slots[0].caption).toBe('api');
+    expect(captions([short, sess('wide', 'typing')]).slots.map(s => s.caption)).toEqual([undefined, undefined]);
+  });
+  it('leaves the sleeping placeholder and the permission timer free of captions', () => {
+    expect(captions([]).slots[0].caption).toBeUndefined();
+    expect(captions([{ ...sess('api', 'needs-permission'), waitingSinceMs: 0 }]).slots[0].caption).toBeUndefined();
+  });
+  it('drops names at c1 before folding minis or hiding the reset', () => {
+    const l = captions([short], 12 + 84 + 16 + 58 - 1);
+    expect(l.slots[0].caption).toBeUndefined();
+    expect(l).toMatchObject({ foldMinis: false, hideReset: false });
+  });
+});
+
 describe('shrink ladder', () => {
   const three = ['a', 'b', 'c'].map(id => sess(id, 'typing'));
   const at = (budgetPx: number) => buildLayout(withSessions(three, budgetPx));
-  it('a Codex lane or ring adds no strip width in A and C-without-codex; C with Codex is 72', () => {
+  it('reserves both identity markers for paired rings and keeps lane width fixed', () => {
     expect(meterWidth('a', true, false)).toBe(meterWidth('a', false, false));
-    expect([meterWidth('c', false, false), meterWidth('c', true, false), meterWidth('d', false, false)]).toEqual([32, 72, 108]);
+    expect([meterWidth('c', false, false), meterWidth('c', true, false), meterWidth('d', false, false)]).toEqual([32, 88, 108]);
     expect(meterWidth('a', false, true)).toBe(84 + RESET_CHIP);
   });
   it('the reset chip only costs width from 70% and is the first thing dropped', () => {

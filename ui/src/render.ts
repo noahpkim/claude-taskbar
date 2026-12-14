@@ -35,10 +35,10 @@ const mini = (k: MiniKind, dpr: number, s: Slot, heat: number) =>
   `<span class="mw">${pipSprite(`mini-${k}`, 14, dpr, s.source, heat)}</span>`;
 
 /** The one place that draws the Claude/Codex identity marker (circle = Claude, square = Codex). */
-const marker = (kind: Lane['kind']) => `<i class="mk ${kind}"></i>`;
+const marker = (kind: Lane['kind'], dim = false) => `<i class="mk ${kind}${dim ? ' dim' : ''}"></i>`;
 const RING_R = 14.5, RING_C = 2 * Math.PI * RING_R;
 
-const laneHtml = (l: Lane) => `<div class="ln${l.stale ? ' stale' : ''}">${marker(l.kind)}<span class="bar ${l.level}"><b style="width:${l.pct ?? 0}%"></b>${tick(l.seven, 32)}</span></div>`;
+const laneHtml = (l: Lane, mark: string) => `<div class="ln${l.stale ? ' stale' : ''}">${mark}<span class="bar ${l.level}"><b style="width:${l.pct ?? 0}%"></b>${tick(l.seven, 32)}</span></div>`;
 const tick = (seven: number | null, w: number) => seven == null ? '' : `<u class="t${seven >= 90 ? ' crit' : seven >= 50 ? ' on' : ''}" style="left:${Math.round((seven / 100) * (w - 1))}px"></u>`;
 const ringHtml = (l: Lane) => {
   const p = l.pct ?? 0, ang = ((l.seven ?? 0) / 100) * 360;
@@ -47,14 +47,19 @@ const ringHtml = (l: Lane) => {
     + `<text x="16" y="16" text-anchor="middle" dominant-baseline="central">${l.pct == null ? '--' : l.pct >= 100 ? '99+' : l.pct}</text></svg>`;
 };
 
-function meterHtml(snap: Snapshot, style: string, hideReset: boolean, now: number) {
+export function meterHtml(snap: Snapshot, style: string, hideReset: boolean, now: number) {
   const m = meterModel(snap, now);
   const cls = `use ${style}${m.stale ? ' stale' : ''}${m.big == null ? ' na' : ''}`;
-  if (style === 'c') return `<div class="${cls}" title="${esc(m.tip)}">${m.lanes.map(ringHtml).join('')}</div>`;
+  const paired = m.lanes.length > 1;
+  if (style === 'c') {
+    const rings = m.lanes.map(l => (paired ? marker(l.kind) : '') + ringHtml(l)).join('');
+    return `<div class="${cls}" title="${esc(m.tip)}">${rings}</div>`;
+  }
   const num = `<span class="num"><b>${m.big ?? '--'}</b>${m.big == null ? '' : '<i>%</i>'}</span>`;
   const chip = hideReset || !m.chip ? '' : `<span class="rs">${m.chip}</span>`;
-  const body = `${num}<div class="lanes">${m.lanes.map(laneHtml).join('')}</div>`;
-  return `<div class="${cls}" title="${esc(m.tip)}">${style === 'd' ? `<span class="pill">${body}</span>` : body}${chip}</div>`;
+  const driver = m.lanes.find(l => l.pct === m.big);
+  const lanes = m.lanes.map(l => laneHtml(l, paired ? marker(l.kind, l !== driver) : '')).join('');
+  return `<div class="${cls}" title="${esc(m.tip)}">${num}<div class="lanes">${lanes}</div>${chip}</div>`;
 }
 
 /** Layers of a main sprite: tinted base, then ONE decoration (flame > pack > accessory; none while amber), then state cues. Robots: battery, never flame, no sweat/pant (steam is in their tint). */
@@ -82,8 +87,9 @@ function slotHtml(s: Slot, o: { foldMinis: boolean; dpr: number; heat: number; n
   const m = (k: MiniKind) => mini(k, o.dpr, s, o.heat);
   const dot = s.childDot ? '<i class="dot"></i>' : '';
   const wait = o.hideTimer ? '' : waitLabel(s.waitingSinceMs, o.now);
+  const caption = s.caption ? `<span class="caption">${esc(s.caption)}</span>` : '';
   const minis = !s.miniCount ? '' : folds(s.miniCount, o.foldMinis) ? `<span class="badge" title="${s.miniCount} subagents">${m('working')}${s.miniCount}</span>` : `<div class="minis">${s.minis.map(m).join('')}</div>`;
-  return `<div class="ag${s.chip ? ' need' : ''}${wait ? ' hasw' : ''}" style="width:${s.width}px" data-id="${esc(s.id)}"${s.id ? '' : ' title="No sessions running"'}><div class="row1"><div class="pw">${mainSprite(s, acc, o)}${dot}</div>${minis}</div>${wait ? `<span class="wt">${wait}</span>` : ''}</div>`;
+  return `<div class="ag${s.chip ? ' need' : ''}" style="width:${s.width}px" data-id="${esc(s.id)}"${s.id ? '' : ' title="No sessions running"'}><div class="row1"><div class="pw">${mainSprite(s, acc, o)}${dot}</div>${minis}</div>${wait ? `<span class="wt">${wait}</span>` : caption}</div>`;
 }
 
 const cache = new Map<string, { el: HTMLElement; html: string }>();
@@ -103,11 +109,17 @@ function patch(parent: HTMLElement, items: { key: string; html: string }[]) {
 
 let prevOrder: string[] = [];
 let prevAcc: Map<string, number> | undefined;
+let names: CanvasRenderingContext2D | null | undefined;
 /** Draws the strip and returns its content width in logical px. */
 const seenReact = new Map<string, number>();
 export function render(snap: Snapshot, root: HTMLElement, now = Date.now(), warnPct = 80, accOverrides: Record<string, string> = {}, accOn = false, style = 'a') {
   const dpr = window.devicePixelRatio || 1;
-  const lay = buildLayout(snap, prevOrder, prevAcc, accOverrides, now, style as MeterStyle);
+  if (names === undefined) {
+    names = document.createElement('canvas').getContext('2d');
+    if (names) names.font = getComputedStyle(root).font;
+  }
+  const lay = buildLayout(snap, prevOrder, prevAcc, accOverrides, now, style as MeterStyle,
+    name => names?.measureText(name).width ?? Infinity);
   prevAcc = lay.accs;
   publishAccessories(lay.accs, accOn);
   prevOrder = lay.slots.map(s => s.id);

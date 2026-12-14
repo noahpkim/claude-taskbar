@@ -2,41 +2,42 @@
 * { box-sizing: border-box; margin: 0; }
 html, body { background: transparent; overflow: hidden; user-select: none; cursor: default; }
 #strip { display: flex; align-items: center; height: 48px; padding: 0 min(6px, 10%); gap: 16px; overflow: hidden;
-  font: 12px/1 var(--font); color: var(--text); }
+  font: 11px/1 var(--font); color: var(--text); }
 #meter, #agents { display: flex; align-items: center; }
 #agents { flex: none; gap: 10px; }
 #agents:empty { display: none; }
 #meter { gap: 8px; flex: none; }
-#meter .use.d { margin-right: 0; }
 /* meter styles A (lanes), C (rings), D (pill = A in a container); STYLE.md "Meter styles". Two sizes: 16/600 and 11. */
 .use { display: flex; align-items: center; gap: 8px; white-space: nowrap; height: 32px; border-radius: var(--r-1); font-size: 11px; font-variant-numeric: tabular-nums; flex: none; }
 .use:not(.d):hover { background: var(--hover); }
 .num { display: flex; align-items: baseline; justify-content: flex-start; width: 36px; }
 .num b { font: 600 16px/1 var(--font); color: var(--text); }
 .num i { font: 600 11px/1 var(--font); font-style: normal; color: var(--text-2); }
-.lanes { display: flex; flex-direction: column; gap: 4px; }
+.lanes { display: flex; flex-direction: column; gap: 4px; width: 40px; }
 .ln { display: flex; align-items: center; gap: 4px; }
-.mk { width: 4px; height: 4px; background: var(--text-2); }
-.mk.claude { border-radius: 50%; }
+.mk { width: 4px; height: 4px; background: var(--mk-cx); }
+.mk.claude { border-radius: 50%; background: var(--mk-claude); }
+.mk.dim { opacity: .5; }
+.use.c { gap: 4px; }
+.ring + .mk { margin-left: 4px; }
 .bar { width: 32px; height: 4px; border-radius: 2px; background: var(--meter-track); position: relative; overflow: visible; }
 .bar b { display: block; height: 100%; border-radius: 2px; background: var(--meter-fill); transition: width 200ms; }
 .bar.warn b { background: var(--warn); } .bar.crit b { background: var(--crit); }
 .t { position: absolute; top: 0; width: 1px; height: 4px; background: var(--text); opacity: 0; text-decoration: none; }
 .t.on, .use:hover .t { opacity: 1; } .t.crit { background: var(--crit); opacity: 1; }
-.rs { color: var(--text-2); }
+.rs { width: 44px; color: var(--text-2); }
 .use.na .num b { color: var(--text-2); }
-.use.stale, .ln.stale, .ring.stale { opacity: .6; }
+.use.stale > *, .ln.stale, .ring.stale { opacity: .6; }
 .use.stale .ln.stale { opacity: 1; }
-.pill { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: 18px; background: var(--pill-bg); box-shadow: inset 0 0 0 1px var(--pill-edge); transition: background 120ms; }
-.use.d { gap: 8px; height: 36px; }
-.use.d:hover .pill { background: var(--pill-bg-hover); } .use.d:active .pill { background: var(--pill-bg-press); }
+.use.d { height: 36px; padding: 0 12px; border-radius: 18px; background: var(--pill-bg); box-shadow: inset 0 0 0 1px var(--pill-edge); transition: background 120ms; }
+.use.d:hover { background: var(--pill-bg-hover); } .use.d:active { background: var(--pill-bg-press); }
 .ring { flex: none; }
 .ring circle { fill: none; stroke-width: 3; stroke-linecap: round; }
 .ring .tr { stroke: var(--meter-track); } .ring .fl { stroke: var(--meter-fill); transition: stroke-dasharray 200ms; }
 .ring .fl.warn { stroke: var(--warn); } .ring .fl.crit { stroke: var(--crit); }
 .ring text { font: 600 11px var(--font); fill: var(--text); }
 .ring .t { fill: var(--text); opacity: 0; } .ring .t.on, .use:hover .ring .t { opacity: 1; } .ring .t.crit { fill: var(--crit); opacity: 1; }
-@media (prefers-reduced-motion: reduce) { .bar b, .ring .fl, .pill { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .bar b, .ring .fl, .use.d { transition: none; } }
 .ag { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 44px; padding: 0 4px; border-radius: var(--r-1); position: relative; }
 .ag:hover { background: var(--hover); }
 /* needs you: soft amber well behind the slot (plus the sprite's "!" and wave) */
@@ -48,13 +49,13 @@ html, body { background: transparent; overflow: hidden; user-select: none; curso
 .pw { position: relative; width: 24px; height: 24px; display: grid; place-items: center; }
 .ov { position: absolute; }
 .dot { position: absolute; right: -3px; top: -2px; width: 6px; height: 6px; border-radius: 50%; background: var(--chip-bg); box-shadow: 0 0 0 1px var(--chip-fg); }
-.badge { display: flex; align-items: center; gap: 1px; height: 14px; padding: 0 3px 0 0; border-radius: var(--r-1); background: var(--hover); font: 600 10px/14px var(--font); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.badge { display: flex; align-items: center; gap: 1px; height: 14px; padding: 0 3px 0 0; border-radius: var(--r-1); background: var(--hover); color: var(--text-2); font-variant-numeric: tabular-nums; }
 .more { width: 28px; height: 20px; border-radius: var(--r-1); background: var(--hover); display: grid; place-items: center; font-weight: 600; font-variant-numeric: tabular-nums; }
 .more.need { background: var(--chip-bg); color: var(--chip-fg); box-shadow: 0 0 0 1px var(--chip-edge); }
 .mw { position: relative; display: block; width: 14px; height: 14px; }
 .mw .ov { top: 0; left: 0; }
-.ag .wt { font: 600 10px/10px var(--font); font-variant-numeric: tabular-nums; color: var(--warn); margin-top: 2px; letter-spacing: .01em; }
-.ag.hasw { padding-top: 4px; padding-bottom: 4px; }
+.caption, .wt { margin-top: 2px; white-space: nowrap; color: var(--text-2); }
+.wt { font-variant-numeric: tabular-nums; color: var(--warn); }
 /* floating panel: same content, rounded, with room to grab */
 #strip.float { background: var(--card); outline: 1px solid var(--card-edge); outline-offset: -1px; border-radius: 12px; box-shadow: var(--card-shadow); cursor: grab; }
 #strip.float :is(.ag, .use, .more) { cursor: default; }

@@ -4,6 +4,7 @@ import type { Snapshot, Stats, UsageView } from './contract';
 import { codexStale, codexTip, fmtDuration, meter, meterModel, recentCodex } from './usage';
 import { cardHtml, subagentName, subagentNames } from './cardView';
 import { statsHtml } from './statsView';
+import { meterHtml } from './render';
 
 const snap = fixture as unknown as Snapshot;
 const now = snap.usage.fetchedAtMs!;
@@ -144,9 +145,11 @@ describe('stale marking', () => {
 
 describe('meter model', () => {
   const at = (pct: number, resetMin = 72): Snapshot => ({ ...snap, codexUsage: null, usage: { ...snap.usage, status: 'ok', fiveHour: { pct, precise: pct, resetsAtMs: now + resetMin * 60_000 } } });
-  it('reset chip only from 70%, with no spaces', () => {
+  it('shows the reset chip from 70%, separating units with a space', () => {
     expect(meterModel(at(69), now).chip).toBe('');
-    expect(meterModel(at(70), now).chip).toBe('1h12m');
+    expect(meterModel(at(70, 41), now).chip).toBe('41m');
+    expect(meterModel(at(70, 70), now).chip).toBe('1h 10m');
+    expect(meterModel(at(70, 52 * 60), now).chip).toBe('2d 4h');
   });
   it('the big number is the worst visible 5h value; the Codex lane exists only when recent', () => {
     const cx = { ...codexUsage, fiveHour: { pct: 88, precise: 88, resetsAtMs: null }, sevenDay: null };
@@ -154,6 +157,13 @@ describe('meter model', () => {
     expect(m.big).toBe(88);
     expect(m.lanes.map(l => l.kind)).toEqual(['claude', 'codex']);
     expect(meterModel(at(42), now).lanes).toHaveLength(1);
+  });
+  it.each(['a', 'c', 'd'])('marks both providers in %s only while Codex is recent', style => {
+    const both = { ...at(20), codexUsage };
+    const html = meterHtml(both, style, false, now);
+    expect(html).toContain(style === 'c' ? 'class="mk claude"' : 'class="mk claude dim"');
+    expect(html).toContain('class="mk codex"');
+    expect(meterHtml(both, style, false, now + 5 * 3600_000)).not.toContain('class="mk ');
   });
   it('unavailable shows no number', () => {
     expect(meterModel({ ...snap, codexUsage: null, usage: { ...snap.usage, status: 'unavailable', fiveHour: null, reason: 'network' } }, now).big).toBeNull();
