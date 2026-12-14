@@ -6,7 +6,7 @@ import type { AgentState, MeterStyle, SessionView, Snapshot, SubagentView } from
 
 export const MAX_SLOTS = 5;
 export type MiniKind = 'asleep' | 'working' | 'thinking' | 'needs-permission' | 'done';
-export interface Slot { source: SessionView['source']; id: string; project: string; caption?: string; acc: number; ctx: number; bat: 0 | 1 | 2 | 3; hot: boolean; state: AgentState; chip: boolean; amber: boolean; minis: MiniKind[]; miniCount: number; childDot: boolean; sweat: boolean; unseen: boolean; waitingSinceMs: number | null; reaction: SessionView['reaction']; width: number }
+export interface Slot { source: SessionView['source']; id: string; project: string; caption?: string; acc: number; ctx: number; bat: 0 | 1 | 2 | 3; hot: boolean; state: AgentState; chip: boolean; amber: boolean; minis: SubagentView[]; miniCount: number; childDot: boolean; sweat: boolean; unseen: boolean; waitingSinceMs: number | null; reaction: SessionView['reaction']; width: number }
 export interface Layout {
   slots: Slot[]; more: { count: number; needsYou: boolean } | null;
   showCodex: boolean; foldMinis: boolean; hideReset: boolean; hideTimer: boolean; meterOnly: boolean; width: number; accs: Map<string, number>;
@@ -97,7 +97,7 @@ export function buildLayout(snap: Snapshot, prev: string[] = [], prevAcc?: Map<s
   const toSlot = (s: SessionView): Slot => ({
     source: s.source, id: s.id, project: s.project, acc: accs.get(s.project) ?? 0, ctx: ctxStage(s.contextPct), bat: batStage(s.contextPct), hot: s.burnHot, state: s.state, chip: s.state === 'needs-permission',
     amber: s.state === 'needs-permission' || s.childNeedsYou,
-    minis: s.subagents.slice(0, 4).map((a: SubagentView) => miniKind(a.state)), miniCount: s.subagents.length,
+    minis: s.subagents.slice(0, 4), miniCount: s.subagents.length,
     childDot: s.childNeedsYou && s.state !== 'needs-permission',
     sweat: snap.sweat && ['typing', 'searching', 'running', 'thinking'].includes(s.state),
     unseen: s.unseenDone && (s.state === 'done' || s.state === 'asleep'), waitingSinceMs: s.state === 'needs-permission' ? s.waitingSinceMs : null, reaction: s.reaction, width: 32,

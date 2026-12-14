@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import fixture from '../../src-tauri/tests/fixtures/snapshot.example.json';
 import type { AgentState, SessionView, Snapshot } from './contract';
 import { ACCESSORIES, assignAccessories, buildLayout, folds, meterWidth, order, RESET_CHIP } from './layout';
-import { mainSprite, pipSprite } from './render';
+import { mainSprite, pipSprite, slotHtml } from './render';
+import { cardHtml } from './cardView';
 
 const snap = fixture as unknown as Snapshot; // typecheck also proves the shape against contract.ts
 const sess = (id: string, state: AgentState, last = 0, sub: SessionView['subagents'] = []): SessionView =>
@@ -20,12 +21,35 @@ it('selects Codex bases and heat strips for Pips and minis, with no stale tint',
   expect(pipSprite('stale', 24, 1, slot.source, 3)).toContain('sprites/codex/stale.png');
 });
 
+it('keeps GPT drones and Claude minis in arrival order under a Claude Pip', () => {
+  const normal = snap.sessions[0].subagents[0];
+  const session = sess('parent', 'running', 0, [
+    { ...normal, id: 'a', type: 'gpt:eng-11', state: 'thinking', label: null },
+    normal,
+    { ...normal, id: 'b', type: 'gpt', state: 'done', label: null },
+  ]);
+  const [slot] = buildLayout(withSessions([session])).slots;
+  const opts = { foldMinis: false, dpr: 1, heat: 0, codexHeat: 0, now: 0, hideTimer: false, react: null, accOn: false, usagePct: 0 };
+  const strip = slotHtml(slot, opts);
+  const card = cardHtml(session, 0, 1);
+  expect(strip).toContain('sprites/running.png');
+  for (const html of [strip, card]) {
+    expect(html.match(/sprites\/(?:codex\/)?mini-[\w-]+\.png/g)).toEqual([
+      'sprites/codex/mini-thinking.png', 'sprites/mini-working.png', 'sprites/codex/mini-done.png',
+    ]);
+  }
+  expect(card).toContain('>GPT · eng-11<');
+  expect(card).toContain('>GPT<');
+  expect(slotHtml(slot, { ...opts, foldMinis: true })).toContain('title="3 subagents"');
+  expect(slotHtml(slot, { ...opts, heat: 1, codexHeat: 2 })).toContain('sprites/codex/tint2-mini-thinking.png');
+});
+
 describe('fixture decode', () => {
   it('parses and renders one slot per session with the amber chip', () => {
     const l = buildLayout(snap);
     expect(l.slots).toHaveLength(snap.sessions.length);
     expect(l.slots[0]).toMatchObject({ id: snap.sessions[0].id, project: 'api-server', state: 'needs-permission', chip: true });
-    expect(l.slots[0].minis).toEqual(['working']);
+    expect(l.slots[0].minis).toEqual(snap.sessions[0].subagents);
     expect(l.more).toBeNull();
   });
 });

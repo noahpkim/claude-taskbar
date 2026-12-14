@@ -1,6 +1,6 @@
 // Snapshot -> DOM. Keyed patching so unchanged slots keep their CSS animation phase.
-import type { MeterStyle, Snapshot } from './contract';
-import { ACCESSORIES, buildLayout, folds, publishAccessories, type MiniKind, type Slot } from './layout';
+import type { MeterStyle, Snapshot, SubagentView } from './contract';
+import { ACCESSORIES, buildLayout, folds, miniKind, publishAccessories, type Slot } from './layout';
 import { heatStep } from './heat';
 import { meterModel, recentCodex, type Lane } from './usage';
 import { activeReaction, waitLabel } from './reactions';
@@ -31,8 +31,10 @@ export function pipSprite(name: string, base: number, dpr: number, source: Slot[
 }
 
 // minis and drones never wear decorations (accessory, pack, flame)
-const mini = (k: MiniKind, dpr: number, s: Slot, heat: number) =>
-  `<span class="mw">${pipSprite(`mini-${k}`, 14, dpr, s.source, heat)}</span>`;
+export function miniSprite(a: SubagentView, parent: Slot['source'], dpr: number, heat = 0, codexHeat = 0) {
+  const source = a.type.startsWith('gpt') ? 'codex' : parent;
+  return pipSprite(`mini-${miniKind(a.state)}`, 14, dpr, source, source === 'codex' ? codexHeat : heat);
+}
 
 /** The one place that draws the Claude/Codex identity marker (circle = Claude, square = Codex). */
 const marker = (kind: Lane['kind'], dim = false) => `<i class="mk ${kind}${dim ? ' dim' : ''}"></i>`;
@@ -82,13 +84,15 @@ export function mainSprite(s: Slot, acc: number | null, o: { dpr: number; heat: 
   return (o.react === 'tests' ? `<span class="hop" style="--px:${spritePx(24, dpr)}px;--k:${spritePx(24, dpr) / 24}">${body}</span>` : body) + fx + flame;
 }
 
-function slotHtml(s: Slot, o: { foldMinis: boolean; dpr: number; heat: number; now: number; hideTimer: boolean; react: string | null; accOn: boolean; usagePct: number }) {
+export function slotHtml(s: Slot, o: { foldMinis: boolean; dpr: number; heat: number; codexHeat: number; now: number; hideTimer: boolean; react: string | null; accOn: boolean; usagePct: number }) {
   const acc = s.id && o.accOn ? s.acc : null; // the empty placeholder wears nothing; none when the setting is off
-  const m = (k: MiniKind) => mini(k, o.dpr, s, o.heat);
+  const wrap = (sprite: string) => `<span class="mw">${sprite}</span>`;
   const dot = s.childDot ? '<i class="dot"></i>' : '';
   const wait = o.hideTimer ? '' : waitLabel(s.waitingSinceMs, o.now);
   const caption = s.caption ? `<span class="caption">${esc(s.caption)}</span>` : '';
-  const minis = !s.miniCount ? '' : folds(s.miniCount, o.foldMinis) ? `<span class="badge" title="${s.miniCount} subagents">${m('working')}${s.miniCount}</span>` : `<div class="minis">${s.minis.map(m).join('')}</div>`;
+  const minis = !s.miniCount ? '' : folds(s.miniCount, o.foldMinis)
+    ? `<span class="badge" title="${s.miniCount} subagents">${wrap(pipSprite('mini-working', 14, o.dpr, s.source, o.heat))}${s.miniCount}</span>`
+    : `<div class="minis">${s.minis.map(a => wrap(miniSprite(a, s.source, o.dpr, o.heat, o.codexHeat))).join('')}</div>`;
   return `<div class="ag${s.chip ? ' need' : ''}" style="width:${s.width}px" data-id="${esc(s.id)}"${s.id ? '' : ' title="No sessions running"'}><div class="row1"><div class="pw">${mainSprite(s, acc, o)}${dot}</div>${minis}</div>${wait ? `<span class="wt">${wait}</span>` : caption}</div>`;
 }
 
@@ -131,7 +135,7 @@ export function render(snap: Snapshot, root: HTMLElement, now = Date.now(), warn
   patch(meterEl, meters);
   const heat = heatStep(snap.usage, warnPct), codexHeat = codex ? heatStep(codex, warnPct) : 0;
   const usagePct = Math.max(snap.usage.fiveHour?.pct ?? 0, snap.usage.sevenDay?.pct ?? 0);
-  const o = { accOn, usagePct, foldMinis: lay.foldMinis, dpr, now, hideTimer: lay.hideTimer };
+  const o = { accOn, usagePct, codexHeat, foldMinis: lay.foldMinis, dpr, now, hideTimer: lay.hideTimer };
   // a reaction is recorded even when not drawn, so it can't pop up later when the amber clears
   const react = (s: Slot) => { const k = activeReaction(seenReact, s.id, s.reaction, now); return k && !s.chip && !s.unseen ? k : null; };
   patch(agents, [

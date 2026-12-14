@@ -188,6 +188,11 @@ fn adopts(h: &Hook) -> bool {
     }
 }
 
+// External GPT jobs emit only start/stop, with no Claude spawn call or heartbeat.
+fn gpt_job(source: Source, ty: &str) -> bool {
+    source == Source::Claude && ty.starts_with("gpt")
+}
+
 fn hook(st: &mut State, h: Hook, now: u64) -> Vec<Effect> {
     st.ended.retain(|(_, t)| now.saturating_sub(*t) < ENDED_MEMORY_MS);
     if h.event == H::SessionEnd {
@@ -251,7 +256,10 @@ fn hook(st: &mut State, h: Hook, now: u64) -> Vec<Effect> {
             if !s.subagents.iter().any(|a| &a.id == id) {
                 let ty = h.agent_type.clone().unwrap_or_default();
                 let q = &mut s.spawn_queue;
-                let label = q.iter().position(|(t, _)| *t == ty).or(if q.is_empty() { None } else { Some(0) }).map(|i| q.remove(i).1);
+                let label = if q.is_empty() || gpt_job(s.source, &ty) { None } else {
+                    let i = q.iter().position(|(t, _)| *t == ty).unwrap_or(0);
+                    Some(q.remove(i).1)
+                };
                 s.subagents.push(Subagent { id: id.clone(), agent_type: ty,
                     state: Thinking, tool: None, started_ms: now, last_event_ms: now, pending: None, label });
             }
@@ -326,18 +334,19 @@ fn tick(st: &mut State, f: Facts, now: u64) -> Vec<Effect> {
         }
         let limit = if s.open_bash() { STALE_BASH_MS } else { STALE_MS };
         if s.own.is_working() && now.saturating_sub(s.last_event_ms.max(mtime)) > limit { s.own = Stale; changed = true; }
-        for a in &mut s.subagents {
-            if a.state.is_working() && now.saturating_sub(a.last_event_ms) > limit { a.state = Stale; changed = true; }
-        }
-        if !s.own.is_working() {
-            let n = s.subagents.len();
-            s.subagents.retain(|a| now.saturating_sub(a.last_event_ms) <= SUB_QUIET_MS);
-            changed |= s.subagents.len() != n;
-        }
+        let n = s.subagents.len();
+        s.subagents.retain_mut(|a| {
+            if gpt_job(s.source, &a.agent_type) { return true; }
+            let quiet = now.saturating_sub(a.last_event_ms);
+            if a.state.is_working() && quiet > limit { a.state = Stale; changed = true; }
+            s.own.is_working() || quiet <= SUB_QUIET_MS
+        });
+        changed |= s.subagents.len() != n;
     }
     let n1 = st.sessions.len();
     st.sessions.retain(|s| !(s.adopted && s.pid.is_none() && s.own == Stale
-        && now.saturating_sub(s.last_event_ms) > ADOPTED_STALE_MS));
+        && now.saturating_sub(s.last_event_ms) > ADOPTED_STALE_MS
+        && !s.subagents.iter().any(|a| gpt_job(s.source, &a.agent_type))));
     changed |= st.sessions.len() != n1;
     if changed { vec![Effect::Changed] } else { vec![] }
 }
@@ -995,6 +1004,22 @@ mod tests {
         assert_eq!(sess(&st, "s1").subagents.len(), 1);
         tick_at(&mut st, 301_000, &[]);
         assert!(sess(&st, "s1").subagents.is_empty());
+    }
+    #[test] fn quiet_gpt_jobs_survive_until_stop_or_session_end() {
+        let mut st = State::default();
+        pre(&mut st, "Agent", "t", json!({"description":"Search files"}), 0);
+        for (id, ty) in [("a", "gpt"), ("b", "Explore"), ("c", "gpt:worker")] {
+            ev(&mut st, json!({"hook_event_name":"SubagentStart","session_id":"s1","agent_id":id,"agent_type":ty}), 1);
+        }
+        assert_eq!(sess(&st, "s1").subagents[1].label.as_deref(), Some("Search files"));
+        let now = ADOPTED_STALE_MS + 2;
+        tick_at(&mut st, now, &[]);
+        let subs = &sess(&st, "s1").subagents;
+        assert_eq!(subs.iter().map(|a| (a.id.as_str(), a.state)).collect::<Vec<_>>(), [("a", Thinking), ("c", Thinking)]);
+        ev(&mut st, json!({"hook_event_name":"SubagentStop","session_id":"s1","agent_id":"a"}), now + 1);
+        assert_eq!(sess(&st, "s1").subagents.len(), 1);
+        plain(&mut st, "SessionEnd", now + 2);
+        assert!(st.sessions.is_empty());
     }
     #[test] fn row_tick_adopted_stale_30min_removed_unless_started() {
         let mut st = State::default();
