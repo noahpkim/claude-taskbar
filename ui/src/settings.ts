@@ -6,7 +6,7 @@ import { positionHtml } from './placement';
 import { accessoriesHtml, applyAccessory, applyChange, hooksHtml, settingsHtml } from './settingsView';
 
 const app = document.getElementById('app')!;
-app.innerHTML = '<div id="form"></div><div id="pos"></div><div id="accs"></div><div id="hooks"></div><div id="msg" role="alert"></div>';
+app.innerHTML = '<div id="hooks"></div><div id="form"></div><div id="pos"></div><div id="accs"></div><div id="msg" role="alert"></div>';
 const form = document.getElementById('form')!, accsEl = document.getElementById('accs')!, posEl = document.getElementById('pos')!, hooksEl = document.getElementById('hooks')!, msg = document.getElementById('msg')!;
 let current: Settings | null = null;
 let monitors: Monitor[] = [];
