@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum MeterStyle { #[default] A, C, D }
+pub enum MeterStyle { #[default] A, B, C, D }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -135,7 +135,14 @@ fn valid_token(t: &str) -> bool {
 pub fn load() -> Config { load_in(&dir()) }
 
 fn load_in(dir: &std::path::Path) -> Config {
-    let raw = std::fs::read(dir.join("config.json")).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+    let path = dir.join("config.json");
+    let bytes = std::fs::read(&path).ok();
+    // PowerShell 5.1 and some editors write a UTF-8 BOM
+    let raw = bytes.as_deref().and_then(|b| serde_json::from_slice::<serde_json::Value>(b.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(b)).ok());
+    if bytes.is_some() && raw.is_none() {
+        // keep an unreadable file for the user instead of silently overwriting their settings with defaults
+        let _ = std::fs::copy(&path, dir.join("config.json.unreadable"));
+    }
     let mut c: Config = raw.clone().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
     if raw.as_ref().is_some_and(|v| v.get("accessoriesEnabled").is_none()) {
         c.accessories_enabled = !c.accessories.is_empty();
@@ -175,6 +182,17 @@ mod tests {
         c.first_run_done = false;
         assert!(load_json(&serde_json::to_string(&c).unwrap()).hooks_prompted);
     }
+    #[test] fn bom_config_loads_and_unreadable_config_is_kept() {
+        let dir = std::env::temp_dir().join(format!("ct-bom-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.json"), b"\xEF\xBB\xBF{\"meterStyle\":\"d\",\"firstRunDone\":true}").unwrap();
+        let c = load_in(&dir);
+        assert_eq!((c.meter_style, c.first_run_done), (MeterStyle::D, true));
+        std::fs::write(dir.join("config.json"), b"{ broken").unwrap();
+        load_in(&dir);
+        assert_eq!(std::fs::read(dir.join("config.json.unreadable")).unwrap(), b"{ broken");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
     #[test] fn legacy_config_with_accessories_enables_them() {
         let c = load_json(r#"{"accessories":{"api":"headphones"}}"#);
         assert!(c.settings(false).accessories_enabled);
@@ -205,7 +223,7 @@ mod tests {
     #[test] fn meter_style_defaults_to_a_and_round_trips_c_and_d() {
         let mut c = load_json("{}");
         assert_eq!(c.meter_style, MeterStyle::A);
-        for (style, wire) in [(MeterStyle::C, "c"), (MeterStyle::D, "d")] {
+        for (style, wire) in [(MeterStyle::B, "b"), (MeterStyle::C, "c"), (MeterStyle::D, "d")] {
             c.apply(&Settings { meter_style: style, ..c.settings(false) });
             let json = serde_json::to_value(&c).unwrap();
             assert_eq!(json["meterStyle"], wire);
