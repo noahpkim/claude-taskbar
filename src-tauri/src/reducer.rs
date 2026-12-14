@@ -8,6 +8,7 @@ const STALE_MS: u64 = 120_000;
 const STALE_BASH_MS: u64 = 600_000;
 const DONE_HOLD_MS: u64 = 10_000;
 const SUB_QUIET_MS: u64 = 5 * 60_000;
+const GPT_MAX_QUIET_MS: u64 = 3 * 60 * 60_000;
 const ADOPTED_STALE_MS: u64 = 30 * 60_000;
 const SWEAT_FRESH_MS: u64 = 15 * 60_000;
 const ENDED_MEMORY_MS: u64 = 60_000;
@@ -336,8 +337,9 @@ fn tick(st: &mut State, f: Facts, now: u64) -> Vec<Effect> {
         if s.own.is_working() && now.saturating_sub(s.last_event_ms.max(mtime)) > limit { s.own = Stale; changed = true; }
         let n = s.subagents.len();
         s.subagents.retain_mut(|a| {
-            if gpt_job(s.source, &a.agent_type) { return true; }
             let quiet = now.saturating_sub(a.last_event_ms);
+            // a lost SubagentStop must not leave a gpt job on the row for as long as the session lives
+            if gpt_job(s.source, &a.agent_type) { return quiet <= GPT_MAX_QUIET_MS; }
             if a.state.is_working() && quiet > limit { a.state = Stale; changed = true; }
             s.own.is_working() || quiet <= SUB_QUIET_MS
         });
@@ -1044,6 +1046,18 @@ mod tests {
         assert_eq!(sess(&st, "s1").subagents.len(), 1);
         plain(&mut st, "SessionEnd", now + 2);
         assert!(st.sessions.is_empty());
+    }
+    #[test] fn quiet_gpt_job_dropped_after_three_hours() {
+        let mut st = State::default();
+        plain(&mut st, "SessionStart", 0);
+        for (id, ty) in [("a", "gpt"), ("b", "Explore")] {
+            ev(&mut st, json!({"hook_event_name":"SubagentStart","session_id":"s1","agent_id":id,"agent_type":ty}), 0);
+        }
+        tick_at(&mut st, 2 * 3_600_000, &[]);
+        assert_eq!(sess(&st, "s1").subagents.len(), 1);
+        assert_eq!(sess(&st, "s1").subagents[0].id, "a");
+        tick_at(&mut st, 3 * 3_600_000 + 1, &[]);
+        assert!(sess(&st, "s1").subagents.is_empty());
     }
     #[test] fn row_tick_adopted_stale_30min_removed_unless_started() {
         let mut st = State::default();

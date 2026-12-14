@@ -94,6 +94,22 @@ pub fn change_statusline(settings: &Path, cfg: &mut Config, enabled: bool) -> Re
     Ok(report)
 }
 
+/// Apply settings and persist them; if the save fails, undo any status line change so disk and settings.json agree.
+pub fn apply_and_save(path: &Path, cfg: &mut Config, s: &config::Settings, save: impl FnOnce(&Config) -> std::io::Result<()>) -> Result<(), String> {
+    let before = cfg.clone();
+    let tap_changed = s.statusline_tap != cfg.statusline_tap;
+    if tap_changed {
+        change_statusline(path, cfg, s.statusline_tap).map_err(|e| format!("Status line setup failed: {e}"))?;
+    }
+    cfg.apply(s);
+    if let Err(e) = save(cfg) {
+        if tap_changed { let _ = change_statusline(path, cfg, before.statusline_tap); }
+        *cfg = before;
+        return Err(format!("could not save settings: {e}"));
+    }
+    Ok(())
+}
+
 /// Scriptable setup, usable when the widget cannot start.
 pub fn cli(args: &[String]) -> i32 {
     unsafe { crate::win32::AttachConsole(0xFFFF_FFFF); } // print into the parent console, if any
@@ -159,6 +175,23 @@ mod tests {
         assert!(change_statusline(&path, &mut c, false).unwrap().changed);
         assert!(!c.settings(false).statusline_tap);
         assert_eq!(std::fs::read_to_string(path).unwrap(), original);
+    }
+
+    #[test] fn failed_save_undoes_statusline_change() {
+        let _guard = ENV.lock().unwrap();
+        let path = tmp("save-rollback");
+        let original = r#"{"theme":"dark"}"#;
+        std::fs::write(&path, original).unwrap();
+        let mut c = cfg(T1);
+        let mut s = c.settings(false);
+        s.statusline_tap = true;
+        let fail = |_: &Config| Err(std::io::Error::other("disk full"));
+        assert!(apply_and_save(&path, &mut c, &s, fail).unwrap_err().contains("could not save"));
+        assert!(!c.statusline_tap);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        assert!(apply_and_save(&path, &mut c, &s, |_| Ok(())).is_ok());
+        assert!(c.statusline_tap);
+        assert!(std::fs::read_to_string(&path).unwrap().contains(" --statusline"));
     }
 
     #[test] fn statusline_cli_persists_only_successful_changes() {
