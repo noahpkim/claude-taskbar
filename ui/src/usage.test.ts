@@ -155,10 +155,10 @@ describe('stats popover', () => {
     expect(gpt).toMatch(/Codex<\/span><b>42%<\/b>.*<span>updated 12m ago<\/span>/);
     expect(gpt).not.toContain('week ');
   });
-  it('renders one Today line with sessions, tokens and the estimated cost', () => {
+  it('renders one Today line with sessions (tokens on hover) and the estimated cost', () => {
     const h = statsHtml(stats);
     expect(h.split('</section>').slice(2)).toEqual([
-      '<div class="hd st today"><span>Claude today</span><span>7 sessions · 3.8M tokens · <span title="API-equivalent estimate, not your bill">$11.46 est.</span></span></div>',
+      '<div class="hd st today"><span>Claude today</span><span><span title="3.8M tokens">7 sessions</span> · <span title="API-equivalent estimate, not your bill">$11.46 est.</span></span></div>',
     ]);
   });
   it('lists unpriced models inside the cost title', () => {
