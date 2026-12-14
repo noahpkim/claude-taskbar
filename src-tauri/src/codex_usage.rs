@@ -1,6 +1,7 @@
 //! Local Codex rate limits from live transcripts, falling back to the newest recent rollout.
 use crate::model::{CodexUsage, Input, UsageWindow};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -33,12 +34,20 @@ fn newest(root: &Path) -> Option<(SystemTime, PathBuf)> {
         }).max()
 }
 
+fn under(path: &Path, root: &Path) -> bool {
+    if !cfg!(windows) { return path.starts_with(root); }
+    let mut parts = path.components();
+    root.components().all(|r| parts.next().is_some_and(|p| {
+        p == r || p.as_os_str().to_string_lossy().to_lowercase() == r.as_os_str().to_string_lossy().to_lowercase()
+    }))
+}
+
 fn live_sources(paths: &[PathBuf], root: &Path) -> impl Iterator<Item = PathBuf> {
     let base = root.canonicalize().ok();
     let mut live: Vec<_> = paths.iter().filter_map(|p| {
         let base = base.as_ref()?;
         // Reject unrelated hook paths before probing them, then check resolved links too.
-        if !p.starts_with(root) && !p.starts_with(base) { return None; }
+        if !under(p, root) && !under(p, base) { return None; }
         let resolved = p.canonicalize().ok()?;
         if !resolved.starts_with(base) { return None; }
         let meta = resolved.metadata().ok()?;
@@ -89,12 +98,15 @@ fn parse(line: &[u8]) -> Option<CodexUsage> {
     Some(CodexUsage { five_hour, seven_day, observed_at_ms, age_ms: 0, stale: false })
 }
 
+const SCAN_LIMIT: u64 = 4 * 1024 * 1024;
+
 fn latest(mut file: File) -> io::Result<Option<CodexUsage>> {
     let mut pos = file.metadata()?.len();
+    let start = pos.saturating_sub(SCAN_LIMIT);
     let mut buf = [0; 32768];
     let mut line = Vec::new();
-    while pos > 0 {
-        let n = pos.min(buf.len() as u64) as usize;
+    while pos > start {
+        let n = (pos - start).min(buf.len() as u64) as usize;
         pos -= n as u64;
         file.seek(SeekFrom::Start(pos))?;
         file.read_exact(&mut buf[..n])?;
@@ -109,21 +121,36 @@ fn latest(mut file: File) -> io::Result<Option<CodexUsage>> {
             }
         }
     }
+    if start != 0 { return Ok(None); } // the first line in the tail may be incomplete
     line.reverse();
     Ok(parse(&line))
 }
 
-fn read_usage(paths: &[PathBuf], root: &Path) -> io::Result<Option<CodexUsage>> {
+type Cache = HashMap<(PathBuf, u64, SystemTime), Option<CodexUsage>>;
+
+fn read_usage(paths: &[PathBuf], root: &Path, cache: &mut Cache) -> io::Result<Option<CodexUsage>> {
+    // Retain only sources visited this pass, including those with no limits.
+    let previous = std::mem::take(cache);
+    let mut read = |path: &Path| -> io::Result<Option<CodexUsage>> {
+        let meta = path.metadata()?;
+        let key = (path.to_owned(), meta.len(), meta.modified()?);
+        let usage = match previous.get(&key).or_else(|| cache.get(&key)) {
+            Some(value) => *value,
+            None => latest(File::open(path)?)?,
+        };
+        cache.insert(key, usage);
+        Ok(usage)
+    };
     let Some(path) = pick_source(paths, root) else { return Ok(None) };
-    let result = File::open(&path).and_then(latest);
+    let result = read(&path);
     if paths.is_empty() || matches!(result, Ok(Some(_))) { return result; }
     if paths.len() > 1 {
         for other in live_sources(paths, root).filter(|p| *p != path) {
-            if let Ok(Some(usage)) = File::open(other).and_then(latest) { return Ok(Some(usage)); }
+            if let Ok(Some(usage)) = read(&other) { return Ok(Some(usage)); }
         }
     }
     match pick_source(&[], root) {
-        Some(fallback) if fallback != path => File::open(fallback).and_then(latest),
+        Some(fallback) if fallback != path => read(&fallback),
         _ => result,
     }
 }
@@ -132,9 +159,10 @@ pub fn spawn(tx: std::sync::mpsc::Sender<Input>, paths: Arc<Mutex<Vec<PathBuf>>>
     let Some(root) = home().map(|h| h.join("sessions")) else { return };
     std::thread::spawn(move || {
         let mut previous = None;
+        let mut cache = Cache::new();
         loop {
             let live = paths.lock().unwrap().clone();
-            if let Ok(usage) = read_usage(&live, &root) {
+            if let Ok(usage) = read_usage(&live, &root, &mut cache) {
                 if usage != previous && tx.send(Input::CodexUsageChanged(usage)).is_err() { break; }
                 previous = usage;
             }
@@ -188,9 +216,40 @@ mod tests {
             assert_eq!(pick_source(&[outside], root), Some(rollout));
         });
     }
+    #[cfg(windows)]
+    #[test] fn live_path_ignores_windows_case_and_separator_differences() {
+        with_rollout(|root, _| {
+            let live = transcript(root, "live.jsonl", 100);
+            let mixed = live.to_str().unwrap().replace("sessions", "SESSIONS").replace('\\', "/");
+            assert_eq!(pick_source(&[mixed.into()], root), Some(live.canonicalize().unwrap()));
+        });
+    }
+    #[test] fn unchanged_rollout_reuses_cached_miss_until_metadata_changes() {
+        with_rollout(|root, path| {
+            let mut cache = Cache::new();
+            let data = fs::read(&path).unwrap();
+            fs::write(&path, vec![b' '; data.len()]).unwrap();
+            let stamp = path.metadata().unwrap().modified().unwrap();
+            assert_eq!(read_usage(&[], root, &mut cache).unwrap(), None);
+            fs::write(&path, data).unwrap();
+            let set_time = |time| File::options().write(true).open(&path).unwrap().set_modified(time).unwrap();
+            set_time(stamp);
+            assert_eq!(read_usage(&[], root, &mut cache).unwrap(), None);
+            set_time(stamp + Duration::from_secs(10));
+            assert_eq!(read_usage(&[], root, &mut cache).unwrap().unwrap().five_hour.unwrap().pct, 43);
+        });
+    }
+    #[test] fn huge_tail_without_limits_stops_before_older_reading() {
+        with_rollout(|_, path| {
+            File::options().write(true).open(&path).unwrap().set_len(12 * SCAN_LIMIT).unwrap();
+            let mut file = File::open(path).unwrap();
+            assert_eq!(latest(file.try_clone().unwrap()).unwrap(), None);
+            assert_eq!(file.stream_position().unwrap(), 11 * SCAN_LIMIT + 32768);
+        });
+    }
     #[test] fn empty_session_transcript_falls_back_to_rollout_limits() {
         with_rollout(|root, _| {
-            let usage = read_usage(&[transcript(root, "empty.jsonl", 100)], root).unwrap().unwrap();
+            let usage = read_usage(&[transcript(root, "empty.jsonl", 100)], root, &mut Cache::new()).unwrap().unwrap();
             assert_eq!(usage.five_hour.unwrap().pct, 43);
         });
     }
@@ -199,7 +258,7 @@ mod tests {
             let older = root.join("older.jsonl");
             fs::write(&older, include_str!("../tests/fixtures/rollout-codex.jsonl").lines().next().unwrap()).unwrap();
             File::options().write(true).open(&older).unwrap().set_modified(SystemTime::UNIX_EPOCH).unwrap();
-            let usage = read_usage(&[older, transcript(root, "empty.jsonl", 100)], root).unwrap().unwrap();
+            let usage = read_usage(&[older, transcript(root, "empty.jsonl", 100)], root, &mut Cache::new()).unwrap().unwrap();
             assert_eq!(usage.five_hour.unwrap().pct, 1);
         });
     }

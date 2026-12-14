@@ -5,6 +5,7 @@ import { codexStale, codexTip, fmtDuration, meter, meterModel, recentCodex } fro
 import { cardHtml, subagentName, subagentNames } from './cardView';
 import { statsHtml } from './statsView';
 import { meterHtml } from './render';
+import { buildLayout, RESET_CHIP } from './layout';
 
 const snap = fixture as unknown as Snapshot;
 const now = snap.usage.fetchedAtMs!;
@@ -145,6 +146,32 @@ describe('stale marking', () => {
 
 describe('meter model', () => {
   const at = (pct: number, resetMin = 72): Snapshot => ({ ...snap, codexUsage: null, usage: { ...snap.usage, status: 'ok', fiveHour: { pct, precise: pct, resetsAtMs: now + resetMin * 60_000 } } });
+  const high = { ...codexUsage, fiveHour: at(95, 10).usage.fiveHour! };
+  it('reserves exactly the reset chip of the highest visible 5h window, Claude first on ties', () => {
+    const width = (s: Snapshot) => buildLayout({ ...s, budgetPx: 1000 }, [], undefined, {}, now).width;
+    const both = { ...at(42), codexUsage: high };
+    expect(width(both) - width(at(42))).toBe(RESET_CHIP);
+    expect(meterModel({ ...at(75), codexUsage: high }, now)).toMatchObject({ big: 95, chip: '10m' });
+    expect(meterModel({ ...at(95), codexUsage: high }, now).chip).toBe('1h 12m');
+    const unknown = { ...at(75), codexUsage: { ...high, fiveHour: { ...high.fiveHour, resetsAtMs: null } } };
+    expect(meterModel(unknown, now).chip).toBe('');
+    expect(width(unknown)).toBe(width(at(42)));
+  });
+  it('keeps Codex resets and weekly details alongside a Claude error', () => {
+    const m = meterModel({ ...snap, usage: { ...snap.usage, status: 'unavailable', reason: 'no-token', fetchedAtMs: null, fiveHour: null, sevenDay: null }, codexUsage: high }, now);
+    expect(m).toMatchObject({ big: 95, chip: '10m' });
+    expect(m.tip).toMatch(/No Claude sign-in found\.\nCodex 5h  95%  resets .+\nCodex 7d  18%/);
+  });
+  it('dims the number and pill with the driver while lanes and rings age independently', () => {
+    const oldCx = { ...at(75), codexUsage: { ...high, observedAtMs: now - 720_000 } };
+    expect(meterModel(oldCx, now).tip).toContain('Codex last updated 12m ago');
+    expect(meterHtml(oldCx, 'd', false, now)).toMatch(/class="use d stale"[^]*class="ln"[^]*class="ln stale"/);
+    expect(meterHtml(oldCx, 'c', false, now)).toMatch(/class="use c"[^]*class="ring"[^]*class="ring stale"/);
+    const oldClaude: Snapshot = { ...oldCx, usage: { ...oldCx.usage, status: 'stale' }, codexUsage: high };
+    expect(meterHtml(oldClaude, 'a', false, now)).toMatch(/class="use a"[^]*class="ln stale"[^]*class="ln"/);
+    expect(meterHtml(oldClaude, 'c', false, now)).toMatch(/class="ring stale"[^]*class="ring"/);
+    expect(meterHtml({ ...oldClaude, codexUsage }, 'd', false, now)).toContain('class="use d stale"');
+  });
   it('shows the reset chip from 70%, separating units with a space', () => {
     expect(meterModel(at(69), now).chip).toBe('');
     expect(meterModel(at(70, 41), now).chip).toBe('41m');

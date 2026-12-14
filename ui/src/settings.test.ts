@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import fixture from '../../src-tauri/tests/fixtures/snapshot.example.json';
 import type { Snapshot } from './contract';
 import { burnRow } from './cardView';
@@ -12,6 +12,34 @@ const snap = fixture as unknown as Snapshot;
 const defaults = { placement: 'auto' as const, monitor: null, soundsPermission: true, soundsDone: true, toastPermission: true, toastDone: false, toastUsage: true, usageWarnPct: 80, startWithWindows: false, accessoriesEnabled: false, meterStyle: 'a' as const, accessories: {} };
 
 describe('settings form', () => {
+  it('shows and hides live project pickers immediately, before save resolves', async () => {
+    const form = { innerHTML: '', addEventListener: vi.fn() };
+    const accs = { innerHTML: '', addEventListener: vi.fn() };
+    vi.stubGlobal('location', { search: '' });
+    vi.stubGlobal('document', { documentElement: { dataset: {} },
+      getElementById: (id: string) => id === 'form' ? form : id === 'accs' ? accs : { addEventListener: vi.fn() } });
+    vi.doMock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
+    vi.doMock('@tauri-apps/api/core', () => ({ invoke: (cmd: string) => {
+      if (cmd === 'get_snapshot') return { sessions: [{ project: 'api' }] };
+      if (cmd === 'get_settings') return defaults;
+      if (cmd === 'set_settings') return new Promise(() => {});
+      return [];
+    } }));
+    try {
+      await import('./settings');
+      await vi.waitFor(() => expect(form.innerHTML).toContain('accessoriesEnabled'));
+      const change = form.addEventListener.mock.calls.find(([name]) => name === 'change')![1];
+      const toggle = (checked: boolean) => change({ target: { id: 'accessoriesEnabled', type: 'checkbox', checked } });
+      toggle(true);
+      expect(accs.innerHTML).toContain('data-project="api"');
+      toggle(false);
+      expect(accs.innerHTML).toBe('');
+    } finally {
+      vi.unstubAllGlobals();
+      vi.doUnmock('@tauri-apps/api/core');
+      vi.doUnmock('@tauri-apps/api/event');
+    }
+  });
   it('renders one labelled control per setting with the stored values', () => {
     const h = settingsHtml(defaults);
     for (const id of ['soundsPermission', 'soundsDone', 'toastPermission', 'toastDone', 'toastUsage', 'startWithWindows', 'usageWarnPct']) expect(h).toContain(`id="${id}"`);

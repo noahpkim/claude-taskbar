@@ -27,17 +27,17 @@ html, body { background: transparent; overflow: hidden; user-select: none; curso
 .t.on, .use:hover .t { opacity: 1; } .t.crit { background: var(--crit); opacity: 1; }
 .rs { width: 44px; color: var(--text-2); }
 .use.na .num b { color: var(--text-2); }
-.use.stale > *, .ln.stale, .ring.stale { opacity: .6; }
-.use.stale .ln.stale { opacity: 1; }
-.use.d { height: 36px; padding: 0 12px; border-radius: 18px; background: var(--pill-bg); box-shadow: inset 0 0 0 1px var(--pill-edge); transition: background 120ms; }
-.use.d:hover { background: var(--pill-bg-hover); } .use.d:active { background: var(--pill-bg-press); }
+.use.stale > :is(.num, .rs), .use.d.stale::before, .ln.stale, .ring.stale { opacity: .6; }
+.use.d { height: 36px; padding: 0 12px; border-radius: 18px; position: relative; isolation: isolate; }
+.use.d::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--pill-bg); box-shadow: inset 0 0 0 1px var(--pill-edge); transition: background 120ms; }
+.use.d:hover::before { background: var(--pill-bg-hover); } .use.d:active::before { background: var(--pill-bg-press); }
 .ring { flex: none; }
 .ring circle { fill: none; stroke-width: 3; stroke-linecap: round; }
 .ring .tr { stroke: var(--meter-track); } .ring .fl { stroke: var(--meter-fill); transition: stroke-dasharray 200ms; }
 .ring .fl.warn { stroke: var(--warn); } .ring .fl.crit { stroke: var(--crit); }
 .ring text { font: 600 11px var(--font); fill: var(--text); }
 .ring .t { fill: var(--text); opacity: 0; } .ring .t.on, .use:hover .ring .t { opacity: 1; } .ring .t.crit { fill: var(--crit); opacity: 1; }
-@media (prefers-reduced-motion: reduce) { .bar b, .ring .fl, .use.d { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .bar b, .ring .fl, .use.d::before { transition: none; } }
 .ag { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 44px; padding: 0 4px; border-radius: var(--r-1); position: relative; }
 .ag:hover { background: var(--hover); }
 /* needs you: soft amber well behind the slot (plus the sprite's "!" and wave) */

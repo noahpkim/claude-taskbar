@@ -1,5 +1,5 @@
 // Pure layout: urgency order, stable slots, 5-slot cut, "+N", collapse order (c1..c4).
-import { recentCodex } from './usage';
+import { meterWindows } from './usage';
 import { ctxStage } from './heat';
 import { waitLabel } from './reactions';
 import type { AgentState, MeterStyle, SessionView, Snapshot, SubagentView } from './contract';
@@ -104,10 +104,9 @@ export function buildLayout(snap: Snapshot, prev: string[] = [], prevAcc?: Map<s
   });
   const empty: Slot = { source: 'claude', id: '', project: '', acc: 0, ctx: 0, bat: 0, hot: false, state: 'asleep', chip: false, amber: false, minis: [], miniCount: 0, childDot: false, sweat: false, unseen: false, waitingSinceMs: null, reaction: null, width: 32 };
   const all = sorted.length ? sorted.map(toSlot) : [empty];
-  const codex = recentCodex(snap, now);
+  const { codex, reset } = meterWindows(snap, now);
   const lastMeterStep = 3;
-  const wantReset = (snap.usage.fiveHour?.pct ?? 0) >= 70 && !!snap.usage.fiveHour?.resetsAtMs; // reset text is only shown from 70%
-  const meterW = (hideReset: boolean) => meterWidth(style, !!codex, wantReset && !hideReset);
+  const meterW = (hideReset: boolean) => meterWidth(style, !!codex, !!reset && !hideReset);
   let shown = Math.min(MAX_SLOTS, all.length);
   for (let step = 0; ; step++) {
     const foldMinis = step >= 2, hideReset = step >= 3;

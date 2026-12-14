@@ -27,7 +27,9 @@ const same = (a: Settings, b: Settings) => JSON.stringify(a) === JSON.stringify(
 
 async function save(next: Settings) {
   msg.textContent = '';
+  const redraw = current?.accessoriesEnabled !== next.accessoriesEnabled || current.accessories !== next.accessories;
   current = next;
+  if (redraw) drawAccs();
   try {
     const stored = await invoke<Settings>('set_settings', { settings: next });
     if (!same(stored, next)) drawForm(stored); // e.g. the threshold was clamped
@@ -61,8 +63,7 @@ posEl.addEventListener('change', e => {
 accsEl.addEventListener('click', e => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-project]');
   if (!b || !current) return;
-  const next = applyAccessory(current, b.dataset.project!, b.dataset.acc || null);
-  current = next; drawAccs(); void save(next);
+  void save(applyAccessory(current, b.dataset.project!, b.dataset.acc || null));
 });
 
 hooksEl.addEventListener('click', async e => {

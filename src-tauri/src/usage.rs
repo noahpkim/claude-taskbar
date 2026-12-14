@@ -139,7 +139,16 @@ impl Forecaster {
 }
 
 // ---- network ----
-fn fetch(url: &str, token: &str) -> Result<String, Fail> {
+fn retry_after(value: &str, now_ms: u64) -> Option<u64> {
+    use tauri::webview::cookie::time::{format_description::well_known::Rfc2822, OffsetDateTime};
+    let value = value.trim();
+    if value.bytes().all(|b| b.is_ascii_digit()) { return value.parse().ok(); }
+    let date = OffsetDateTime::parse(value, &Rfc2822).ok()?;
+    let seconds = u64::try_from(date.unix_timestamp()).ok()?;
+    Some(seconds.saturating_sub(now_ms / 1000))
+}
+
+fn fetch(url: &str, token: &str, now_ms: u64) -> Result<String, Fail> {
     let mut b = ureq::AgentBuilder::new().timeout(Duration::from_secs(5));
     if url.starts_with("https:") {
         let tls = native_tls::TlsConnector::new().map_err(|_| fail(UsageReason::Network))?;
@@ -155,7 +164,7 @@ fn fetch(url: &str, token: &str) -> Result<String, Fail> {
         Ok(resp) => resp.into_string().map_err(|_| fail(UsageReason::Network)),
         Err(ureq::Error::Status(401 | 403, _)) => Err(fail(UsageReason::Expired)),
         Err(ureq::Error::Status(429, resp)) => Err(Fail { reason: UsageReason::RateLimited,
-            retry_after_s: resp.header("retry-after").and_then(|v| v.trim().parse().ok()) }),
+            retry_after_s: resp.header("retry-after").and_then(|v| retry_after(v, now_ms)) }),
         Err(ureq::Error::Status(..)) => Err(fail(UsageReason::BadResponse)),
         Err(ureq::Error::Transport(_)) => Err(fail(UsageReason::Network)),
     }
@@ -164,7 +173,7 @@ fn fetch(url: &str, token: &str) -> Result<String, Fail> {
 /// One poll: returns the new view and the delay until the next one. `failures` is the consecutive-failure counter.
 pub fn poll(url: &str, creds: &Path, prev: &UsageView, now_ms: u64, failures: &mut u32, active: bool) -> (UsageView, u64) {
     let res = read_token(creds, now_ms)
-        .and_then(|token| fetch(url, &token))
+        .and_then(|token| fetch(url, &token, now_ms))
         .and_then(|body| parse_usage(&body, now_ms).map_err(|_| fail(UsageReason::BadResponse)));
     let retry = res.as_ref().err().and_then(|f| f.retry_after_s);
     *failures = if res.is_ok() { 0 } else { failures.saturating_add(1) };

@@ -49,7 +49,7 @@ const ringHtml = (l: Lane) => {
 
 export function meterHtml(snap: Snapshot, style: string, hideReset: boolean, now: number) {
   const m = meterModel(snap, now);
-  const cls = `use ${style}${m.stale ? ' stale' : ''}${m.big == null ? ' na' : ''}`;
+  const cls = `use ${style}${style !== 'c' && m.stale ? ' stale' : ''}${m.big == null ? ' na' : ''}`;
   const paired = m.lanes.length > 1;
   if (style === 'c') {
     const rings = m.lanes.map(l => (paired ? marker(l.kind) : '') + ringHtml(l)).join('');
@@ -114,17 +114,15 @@ let names: CanvasRenderingContext2D | null | undefined;
 const seenReact = new Map<string, number>();
 export function render(snap: Snapshot, root: HTMLElement, now = Date.now(), warnPct = 80, accOverrides: Record<string, string> = {}, accOn = false, style = 'a') {
   const dpr = window.devicePixelRatio || 1;
-  if (names === undefined) {
-    names = document.createElement('canvas').getContext('2d');
-    if (names) names.font = getComputedStyle(root).font;
-  }
+  document.documentElement.dataset.theme = snap.theme;
+  document.documentElement.dataset.meter = style;
+  if (names === undefined) names = document.createElement('canvas').getContext('2d');
+  if (names) names.font = getComputedStyle(root).font;
   const lay = buildLayout(snap, prevOrder, prevAcc, accOverrides, now, style as MeterStyle,
     name => names?.measureText(name).width ?? Infinity);
   prevAcc = lay.accs;
   publishAccessories(lay.accs, accOn);
   prevOrder = lay.slots.map(s => s.id);
-  document.documentElement.dataset.theme = snap.theme;
-  document.documentElement.dataset.meter = style;
   root.style.width = `${lay.width}px`;
   root.classList.toggle('paused', !snap.visible);
   const meterEl = root.querySelector<HTMLElement>('#meter')!, agents = root.querySelector<HTMLElement>('#agents')!;

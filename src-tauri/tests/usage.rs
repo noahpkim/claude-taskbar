@@ -67,6 +67,16 @@ fn failures_map_to_reasons_and_keep_the_last_good_value() {
 }
 
 #[test]
+fn retry_after_http_date_or_normal_backoff() {
+    for (date, expected) in [("Wed, 09 Dec 2026 07:16:40 GMT", 600_000),
+                             ("Wed, 09 Dec 2026 06:16:40 GMT", 60_000), ("invalid", 60_000)] {
+        let (url, _rx) = fake_server("429 Too Many Requests", &format!("Retry-After: {date}\r\n"), "");
+        let (_, delay) = poll(&url, &creds(NOW + 3_600_000), &UsageView::default(), NOW, &mut 0, true);
+        assert_eq!(delay, expected, "{date}");
+    }
+}
+
+#[test]
 fn expired_missing_and_unreachable_never_panic_and_say_unavailable() {
     let mut f = 0;
     let (v, _) = poll("http://127.0.0.1:1/x", &creds(NOW), &UsageView::default(), NOW, &mut f, false);

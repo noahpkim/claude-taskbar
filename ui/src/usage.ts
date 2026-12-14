@@ -38,7 +38,7 @@ export function recentCodex(snap: Snapshot | null, now: number) {
 }
 
 /** Codex limits only refresh while Codex runs: older than 10 min is stale. */
-export const codexStale = (u: CodexUsage, now: number) => now - u.observedAtMs > 600_000;
+export const codexStale = (u: CodexUsage, now: number) => u.stale || now - u.observedAtMs > 600_000;
 
 export function codexTip(u: CodexUsage, now: number) {
   return [
@@ -81,16 +81,31 @@ export interface MeterModel {
 }
 export const chipTime = fmtDuration;
 
+export function meterWindows(snap: Snapshot, now: number) {
+  const claude = snap.usage.status === 'unavailable' ? null : snap.usage.fiveHour;
+  const codex = recentCodex(snap, now);
+  const cx = codex?.fiveHour ?? null;
+  const driver = cx && (!claude || cx.pct > claude.pct) ? cx : claude;
+  return { claude, codex, driver, reset: driver && driver.pct >= 70 ? driver.resetsAtMs : null };
+}
+
 export function meterModel(snap: Snapshot, now: number): MeterModel {
-  const u = snap.usage, m = meter(u, now), cx = recentCodex(snap, now);
-  const claude = m.na ? null : u.fiveHour;
+  const u = snap.usage, m = meter(u, now);
+  const { claude, codex: cx, driver, reset } = meterWindows(snap, now);
   const lanes: Lane[] = [{ kind: 'claude', pct: claude?.pct ?? null, seven: m.na ? null : u.sevenDay?.pct ?? null, level: claude ? level(claude.pct) : '', stale: m.stale }];
-  if (cx) lanes.push({ kind: 'codex', pct: cx.fiveHour?.pct ?? null, seven: cx.sevenDay?.pct ?? null, level: cx.fiveHour ? level(cx.fiveHour.pct) : '', stale: codexStale(cx, now) });
-  const shown = lanes.map(l => l.pct).filter((p): p is number => p != null);
+  const cxStale = !!cx && codexStale(cx, now);
+  if (cx) lanes.push({ kind: 'codex', pct: cx.fiveHour?.pct ?? null, seven: cx.sevenDay?.pct ?? null, level: cx.fiveHour ? level(cx.fiveHour.pct) : '', stale: cxStale });
   const row = (name: string, w: UsageWindow | null, when: (ms: number) => string) => w ? `${name}  ${w.pct}%${w.resetsAtMs ? `  resets ${when(w.resetsAtMs)}` : ''}` : '';
-  const tip = m.na ? m.tip : [row('Claude 5h', u.fiveHour, clock), row('Claude 7d', u.sevenDay, day), cx ? row('Codex 5h', cx.fiveHour, clock) : '', m.stale ? `Last updated ${m.age} ago` : ''].filter(Boolean).join('\n');
+  const tip = [
+    m.na ? m.tip : row('Claude 5h', claude, clock),
+    !m.na && row('Claude 7d', u.sevenDay, day),
+    m.stale && `Claude last updated ${m.age} ago`,
+    cx && row('Codex 5h', cx.fiveHour, clock),
+    cx && row('Codex 7d', cx.sevenDay, day),
+    cx && cxStale && `Codex last updated ${fmtDuration(now - cx.observedAtMs)} ago`,
+  ].filter(Boolean).join('\n');
   return {
-    lanes, big: shown.length ? Math.max(...shown) : null,
-    chip: claude && claude.pct >= 70 && claude.resetsAtMs ? chipTime(claude.resetsAtMs - now) : '', stale: m.stale, tip,
+    lanes, big: driver?.pct ?? null, stale: driver === claude ? m.stale : cxStale,
+    chip: reset ? chipTime(reset - now) : '', tip,
   };
 }
