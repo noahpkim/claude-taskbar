@@ -52,12 +52,18 @@ struct Slot<'a> {
     pending: &'a mut Option<Pending>,
 }
 
+fn activity(tool: &Option<ToolView>) -> AgentState {
+    tool.as_ref().map_or(Thinking, |t| category(&t.name))
+}
+
 fn pending_matches(p: &Pending, h: &Hook) -> bool {
-    if p.needs_input { return true; }
+    if p.needs_input && h.source != Source::Codex { return true; }
     let Some(pn) = &p.tool_name else { return true };
     if let (Some(a), Some(b)) = (&p.tool_use_id, &h.tool_use_id) { return a == b; }
-    h.tool_name.as_ref() == Some(pn)
-        && (p.input.is_none() || h.tool_input.is_none() || p.input == h.tool_input)
+    if h.tool_name.as_ref() != Some(pn) { return false; }
+    let (Some(a), Some(b)) = (&p.input, &h.tool_input) else { return true };
+    // Codex includes approval text only on the request. Compare the full command, not its display target.
+    a == b || (h.source == Source::Codex && a["command"].is_string() && a["command"] == b["command"])
 }
 
 /// Tool/permission/notification rules shared by a session's own agent and its subagents.
@@ -65,13 +71,19 @@ fn agent_event(h: &Hook, slot: Slot, open: &mut Vec<OpenTool>, now: u64) -> Opti
     match h.event {
         H::PreToolUse => {
             let name = h.tool_name.clone().unwrap_or_default();
+            let question = h.source == Source::Codex && name == "request_user_input";
+            if question && slot.pending.as_ref().is_some_and(|p| p.needs_input && pending_matches(p, h)) { return None; }
             let cat = category(&name);
-            if let Some(id) = &h.tool_use_id {
-                if !open.iter().any(|t| &t.id == id) {
-                    open.push(OpenTool { id: id.clone(), bash: cat == Running });
-                }
+            let tool = ToolView { name, target: target(&h.tool_input) };
+            if h.tool_use_id.is_some() { open.retain(|t| t.id != h.tool_use_id); }
+            open.push(OpenTool { id: h.tool_use_id.clone(), bash: cat == Running, tool: tool.clone() });
+            *slot.tool = Some(tool);
+            if question {
+                *slot.pending = Some(Pending { tool_name: h.tool_name.clone(), tool_use_id: h.tool_use_id.clone(),
+                    input: h.tool_input.clone(), notified: true, needs_input: true, since_ms: now, due_ms: None });
+                *slot.state = NeedsPermission;
+                return Some(NotifyKind::NeedsInput);
             }
-            *slot.tool = Some(ToolView { name, target: target(&h.tool_input) });
             if slot.pending.as_ref().is_none_or(|p| p.due_ms.is_some()) { *slot.state = cat; }
             None
         }
@@ -87,13 +99,15 @@ fn agent_event(h: &Hook, slot: Slot, open: &mut Vec<OpenTool>, now: u64) -> Opti
             }
         }
         H::PostToolUse | H::PostToolUseFailure | H::PermissionDenied => {
-            if let Some(id) = &h.tool_use_id { open.retain(|t| &t.id != id); }
-            let clear = match slot.pending { Some(p) => pending_matches(p, h), None => true };
-            if clear {
-                *slot.pending = None;
-                *slot.state = Thinking;
-                *slot.tool = None;
-            }
+            let closed = h.tool_use_id.as_ref().and_then(|id| open.iter().position(|t| t.id.as_ref() == Some(id))).or_else(|| {
+                let value = target(&h.tool_input);
+                open.iter().position(|t| (h.tool_use_id.is_none() || t.id.is_none())
+                    && h.tool_name.as_ref() == Some(&t.tool.name) && (value.is_none() || value == t.tool.target))
+            });
+            if let Some(i) = closed { open.remove(i); }
+            *slot.tool = open.last().map(|t| t.tool.clone());
+            if slot.pending.as_ref().is_some_and(|p| pending_matches(p, h)) { *slot.pending = None; }
+            if slot.pending.as_ref().is_none_or(|p| p.due_ms.is_some()) { *slot.state = activity(slot.tool); }
             None
         }
         H::Notification => {
@@ -123,6 +137,7 @@ fn agent_event(h: &Hook, slot: Slot, open: &mut Vec<OpenTool>, now: u64) -> Opti
 fn restore_window(saved: &mut Vec<SavedWindow>, s: &mut Session) {
     let Some(i) = saved.iter().position(|w| w.session_id == s.id) else { return };
     let w = saved.remove(i);
+    if s.pid.is_some_and(|pid| pid != w.claude_pid) || s.created_ms.is_some_and(|t| t != w.claude_created_ms) { return; }
     if !crate::winstore::still_valid(&w) { return; }
     s.pid = Some(w.claude_pid); s.created_ms = Some(w.claude_created_ms);
     s.window = Some(WindowRef { pid: w.window_pid, hwnd: w.hwnd });
@@ -216,6 +231,19 @@ fn hook(st: &mut State, h: Hook, now: u64) -> Vec<Effect> {
     };
     let fg = st.foreground;
     let s = &mut st.sessions[idx];
+    let compact = h.source == Source::Codex && h.compact;
+    if h.event == H::SessionStart && !compact {
+        s.pid = None; s.created_ms = None; s.window = None;
+    }
+    if h.event == H::SessionStart || h.source == Source::Codex {
+        if let Some(w) = &h.widget {
+            if s.pid.is_none() { s.pid = w.claude_pid; }
+            if s.pid == w.claude_pid && (s.created_ms.is_none() || s.created_ms == w.claude_created_ms) {
+                s.created_ms = w.claude_created_ms;
+                s.window = s.window.or_else(|| w.window_pid.zip(w.hwnd).map(|(pid, hwnd)| WindowRef { pid, hwnd }));
+            }
+        }
+    }
     if s.adopted && s.window.is_none() && h.event != H::SessionStart { restore_window(&mut st.saved, s); }
     s.source = h.source;
     s.last_event_ms = now;
@@ -241,13 +269,11 @@ fn hook(st: &mut State, h: Hook, now: u64) -> Vec<Effect> {
     }
 
     match h.event {
+        H::SessionStart if compact => {}
         H::SessionStart => {
             s.own = Asleep; s.adopted = false; s.turn_started_ms = None; s.tool = None;
             s.subagents.clear(); s.spawn_queue.clear(); s.pending = None; s.open_tools.clear();
             s.done_at_ms = None; s.error_at_ms = None;
-            let w = h.widget.clone().unwrap_or_default();
-            s.pid = w.claude_pid; s.created_ms = w.claude_created_ms;
-            s.window = w.window_pid.zip(w.hwnd).map(|(pid, hwnd)| WindowRef { pid, hwnd });
         }
         H::UserPromptSubmit => {
             s.own = Thinking; s.turn_started_ms = Some(now); s.pending = None; s.tool = None;
@@ -262,7 +288,7 @@ fn hook(st: &mut State, h: Hook, now: u64) -> Vec<Effect> {
                     Some(q.remove(i).1)
                 };
                 s.subagents.push(Subagent { id: id.clone(), agent_type: ty,
-                    state: Thinking, tool: None, started_ms: now, last_event_ms: now, pending: None, label });
+                    state: Thinking, tool: None, open_tools: vec![], started_ms: now, last_event_ms: now, pending: None, label });
             }
         },
         H::SubagentStop => if let Some(id) = &h.agent_id { s.subagents.retain(|a| &a.id != id); },
@@ -296,13 +322,13 @@ fn hook(st: &mut State, h: Hook, now: u64) -> Vec<Effect> {
                     // shortcut: events of an unknown subagent only create it when they are activity, so amber is never missed
                     if i.is_none() && matches!(h.event, H::PreToolUse | H::PermissionRequest) {
                         s.subagents.push(Subagent { id: id.clone(), agent_type: h.agent_type.clone().unwrap_or_default(),
-                            state: Thinking, tool: None, started_ms: now, last_event_ms: now, pending: None, label: None });
+                            state: Thinking, tool: None, open_tools: vec![], started_ms: now, last_event_ms: now, pending: None, label: None });
                         i = Some(s.subagents.len() - 1);
                     }
                     i.and_then(|i| {
                         let a = &mut s.subagents[i];
                         a.last_event_ms = now;
-                        agent_event(&h, Slot { state: &mut a.state, tool: &mut a.tool, pending: &mut a.pending }, &mut s.open_tools, now)
+                        agent_event(&h, Slot { state: &mut a.state, tool: &mut a.tool, pending: &mut a.pending }, &mut a.open_tools, now)
                             .map(|k| (k, Some(i)))
                     })
                 }
@@ -315,11 +341,14 @@ fn hook(st: &mut State, h: Hook, now: u64) -> Vec<Effect> {
 
 fn tick(st: &mut State, f: Facts, now: u64) -> Vec<Effect> {
     let n0 = st.sessions.len();
-    st.sessions.retain(|s| f.sessions.get(&s.id).and_then(|x| x.pid_alive) != Some(false));
+    // A resumed session can reuse the id while the previous process's probe is in flight.
+    let facts = |s: &Session| f.sessions.get(&s.id).filter(|x| (x.pid, x.created_ms) == (s.pid, s.created_ms));
+    st.sessions.retain(|s| facts(s).and_then(|x| x.pid_alive) != Some(false));
     let mut changed = st.sessions.len() != n0;
     for s in &mut st.sessions {
-        let mtime = f.sessions.get(&s.id).and_then(|x| x.transcript_mtime_ms).unwrap_or(0);
-        if let Some(m) = f.sessions.get(&s.id).and_then(|x| x.metrics) {
+        let probe = facts(s);
+        let mtime = probe.and_then(|x| x.transcript_mtime_ms).unwrap_or(0);
+        if let Some(m) = probe.and_then(|x| x.metrics) {
             if s.metrics != Some(m) { s.metrics = Some(m); changed = true; }
         }
         if matches!(s.own, Done | Error)
@@ -327,19 +356,23 @@ fn tick(st: &mut State, f: Facts, now: u64) -> Vec<Effect> {
             s.own = Asleep; s.done_at_ms = None; s.error_at_ms = None; changed = true;
         }
         // Esc / "No" on a prompt: no hook fires, but the transcript gets an interrupt marker after the prompt appeared
-        let interrupted = f.sessions.get(&s.id).and_then(|x| x.interrupted_at_ms);
+        let interrupted = probe.and_then(|x| x.interrupted_at_ms);
         if let (Some(p), Some(t)) = (&s.pending, interrupted) {
             if s.own == NeedsPermission && t > p.since_ms {
-                s.pending = None; s.own = Asleep; s.tool = None; changed = true;
+                s.pending = None; s.own = Asleep; s.tool = None; s.open_tools.clear(); changed = true;
             }
         }
         let limit = if s.open_bash() { STALE_BASH_MS } else { STALE_MS };
         if s.own.is_working() && now.saturating_sub(s.last_event_ms.max(mtime)) > limit { s.own = Stale; changed = true; }
+        if s.own == Stale && mtime > s.last_event_ms && now.saturating_sub(mtime) <= limit {
+            s.own = activity(&s.tool); changed = true;
+        }
         let n = s.subagents.len();
         s.subagents.retain_mut(|a| {
             let quiet = now.saturating_sub(a.last_event_ms);
             // a lost SubagentStop must not leave a gpt job on the row for as long as the session lives
             if gpt_job(s.source, &a.agent_type) { return quiet <= GPT_MAX_QUIET_MS; }
+            let limit = if a.open_tools.iter().any(|t| t.bash) { STALE_BASH_MS } else { STALE_MS };
             if a.state.is_working() && quiet > limit { a.state = Stale; changed = true; }
             s.own.is_working() || quiet <= SUB_QUIET_MS
         });
@@ -605,6 +638,40 @@ mod tests {
         assert_eq!(request("codex"), request("claude"));
     }
     #[test]
+    fn codex_approval_matches_the_full_command_without_description() {
+        let mut st = State::default();
+        let prefix = "x".repeat(80);
+        ev(&mut st, json!({"source":"codex","session_id":"x","hook_event_name":"PermissionRequest",
+            "tool_name":"Bash","tool_input":{"command":[prefix, "test"],"description":"Run tests"}}), 1);
+        for (arg, state) in [("check", NeedsPermission), ("test", Thinking)] {
+            ev(&mut st, json!({"source":"codex","session_id":"x","hook_event_name":"PostToolUse",
+                "tool_name":"Bash","tool_input":{"command":format!("{prefix} {arg}")}}), 2);
+            assert_eq!(st.sessions[0].own, state);
+        }
+    }
+    #[test]
+    fn codex_question_notifies_once_and_waits_for_its_own_completion() {
+        let mut st = State::default();
+        let ask = json!({"source":"codex","session_id":"x","hook_event_name":"PreToolUse",
+            "tool_name":"request_user_input","tool_use_id":"q"});
+        let fx = ev(&mut st, ask.clone(), 1);
+        assert_eq!(notifies(&fx)[0].kind, NotifyKind::NeedsInput);
+        assert!(notifies(&ev(&mut st, ask, 2)).is_empty());
+        for (name, id) in [("shell", "a"), ("request_user_input", "other"), ("request_user_input", "q")] {
+            ev(&mut st, json!({"source":"codex","session_id":"x","hook_event_name":"PostToolUse",
+                "tool_name":name,"tool_use_id":id}), 3);
+            let v = session_view(&st.sessions[0]);
+            assert_eq!(v.needs_input, id != "q");
+            assert_eq!(v.state, if id == "q" { Thinking } else { NeedsPermission });
+        }
+        let mut ask = json!({"source":"codex","session_id":"x","hook_event_name":"PreToolUse","tool_name":"request_user_input"});
+        ev(&mut st, ask.clone(), 4);
+        ev(&mut st, ask.clone(), 5);
+        ask["hook_event_name"] = json!("PostToolUse");
+        ev(&mut st, ask, 6);
+        assert!(st.sessions[0].tool.is_none() && st.sessions[0].pending.is_none());
+    }
+    #[test]
     fn codex_tools_permissions_reactions_and_turn_end() {
         let mut st = State::default();
         for (expected, names) in [
@@ -786,6 +853,26 @@ mod tests {
         assert_eq!(s.own, Thinking);
         assert!(!s.open_bash());
     }
+    #[test] fn parallel_tools_restore_the_latest_open_tool_per_agent() {
+        let mut st = started();
+        let send = |st: &mut State, event, agent: Option<&str>, name, id, now| {
+            ev(st, json!({"source":"codex","session_id":"s1","hook_event_name":event,"agent_id":agent,
+                "tool_name":name,"tool_use_id":id,"tool_input":{"file_path":id}}), now);
+        };
+        for agent in [None, Some("child")] {
+            send(&mut st, "PreToolUse", agent, "read", "a", 1);
+            send(&mut st, "PreToolUse", agent, "edit", "b", 2);
+        }
+        send(&mut st, "PostToolUse", None, "read", "a", 3);
+        send(&mut st, "PostToolUseFailure", Some("child"), "edit", "b", 4);
+        let v = session_view(&st.sessions[0]);
+        assert_eq!((v.own_state, v.tool.unwrap().target.as_deref()), (Typing, Some("b")));
+        let child = &v.subagents[0];
+        assert_eq!((child.state, child.tool.as_ref().unwrap().target.as_deref()), (Searching, Some("a")));
+        send(&mut st, "PostToolUse", None, "edit", "b", 5);
+        assert_eq!(st.sessions[0].own, Thinking);
+        assert!(st.sessions[0].tool.is_none());
+    }
     #[test] fn row_notification_permission_prompt() {
         let mut st = started();
         let fx = ev(&mut st, json!({"hook_event_name":"Notification","session_id":"s1","notification_type":"permission_prompt"}), 1);
@@ -858,7 +945,7 @@ mod tests {
         assert_eq!((v.state, v.own_state, v.child_needs_you), (NeedsPermission, Thinking, true));
         ev(&mut st, json!({"hook_event_name":"PostToolUse","session_id":"s1","agent_id":"a1","tool_name":"Bash","tool_input":{"command":"x"}}), 6);
         let s = sess(&st, "s1");
-        assert_eq!((s.own, s.subagents[0].state), (Thinking, Thinking));
+        assert_eq!((s.own, s.subagents[0].state), (Thinking, Searching), "Grep is still open");
     }
     #[test] fn row_stop_done_and_notify() {
         let mut st = started();
@@ -913,6 +1000,43 @@ mod tests {
         assert_eq!(st.sessions.len(), 1);
         assert_eq!(st.sessions[0].id, "s2");
     }
+    fn dead_probe(st: &State) -> Input {
+        let mut f = Facts::default();
+        for p in crate::facts::probes(st) {
+            f.sessions.insert(p.id, SessionFacts { pid: p.pid, created_ms: p.created_ms,
+                pid_alive: p.pid.map(|_| false), ..Default::default() });
+        }
+        Input::Tick(f)
+    }
+    #[test] fn codex_adoption_binds_same_folder_sessions_and_reaps_crashes() {
+        let mut st = State::default();
+        for (id, pid, event) in [("a", 1, "PermissionRequest"), ("b", 2, "Interrupt")] {
+            ev(&mut st, json!({"source":"codex","hook_event_name":"UserPromptSubmit","session_id":id,"cwd":"C:/p"}), 1);
+            ev(&mut st, json!({"source":"codex","hook_event_name":event,"session_id":id,"cwd":"C:/p",
+                "widget":{"claude_pid":pid,"claude_created_ms":42,"window_pid":8,"hwnd":pid}}), 2);
+            let s = sess(&st, id);
+            assert_eq!((s.pid, s.created_ms, s.window.unwrap().hwnd), (Some(pid), Some(42), pid as i64));
+        }
+        assert_eq!((sess(&st, "a").own, sess(&st, "b").own), (NeedsPermission, Asleep));
+        let tick = dead_probe(&st);
+        reduce(&mut st, tick, 3);
+        assert!(st.sessions.is_empty());
+    }
+    #[test] fn codex_resume_rejects_old_pid_and_reused_pid_results() {
+        let mut st = State::default();
+        let start = |pid, created| json!({"source":"codex","hook_event_name":"SessionStart","session_id":"x",
+            "widget":{"claude_pid":pid,"claude_created_ms":created}});
+        ev(&mut st, start(1, 10), 1);
+        for resumed in [start(2, 10), start(2, 11)] {
+            let old = dead_probe(&st);
+            ev(&mut st, resumed, 2);
+            reduce(&mut st, old, 3);
+            assert_eq!(st.sessions.len(), 1);
+        }
+        let current = dead_probe(&st);
+        reduce(&mut st, current, 4);
+        assert!(st.sessions.is_empty());
+    }
     #[test] fn row_tick_done_and_error_fall_asleep_after_10s() {
         let mut st = started();
         plain(&mut st, "Stop", 1_000);
@@ -939,6 +1063,19 @@ mod tests {
         assert_eq!(sess(&st, "s1").own, Running);
         tick_at(&mut st, 601_000, &[]);
         assert_eq!(sess(&st, "s1").own, Stale);
+    }
+    #[test] fn fresh_transcript_after_sleep_revives_only_stale_work() {
+        let mut st = started();
+        plain(&mut st, "UserPromptSubmit", 10);
+        pre(&mut st, "Read", "r", json!({"file_path":"a"}), 20);
+        tick_at(&mut st, 700_000, &[("s1", None, Some(30))]);
+        assert_eq!(sess(&st, "s1").own, Stale);
+        assert!(tick_at(&mut st, 705_000, &[("s1", None, Some(30))]).is_empty());
+        assert_eq!(tick_at(&mut st, 710_000, &[("s1", None, Some(709_000))]), [Effect::Changed]);
+        assert_eq!(sess(&st, "s1").own, Searching);
+        plain(&mut st, "Stop", 711_000);
+        tick_at(&mut st, 730_000, &[("s1", None, Some(729_000))]);
+        assert_eq!(sess(&st, "s1").own, Asleep);
     }
     #[test] fn row_tick_interrupt_marker_after_the_prompt_clears_amber() {
         let mut st = started();

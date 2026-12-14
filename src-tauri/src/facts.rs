@@ -57,7 +57,8 @@ pub fn gather(probes: &[Probe]) -> Facts {
             .and_then(|p| std::fs::metadata(p).ok()?.modified().ok())
             .and_then(|m| m.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64);
         let interrupted_at_ms = if s.watch_interrupt { s.transcript.as_deref().and_then(|p| interrupted_at(std::path::Path::new(p))) } else { None };
-        f.sessions.insert(s.id.clone(), SessionFacts { pid_alive, transcript_mtime_ms, interrupted_at_ms, metrics: metrics.remove(&s.id) });
+        f.sessions.insert(s.id.clone(), SessionFacts { pid: s.pid, created_ms: s.created_ms,
+            pid_alive, transcript_mtime_ms, interrupted_at_ms, metrics: metrics.remove(&s.id) });
     }
     f
 }

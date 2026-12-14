@@ -1,4 +1,4 @@
-//! Read hook JSON from stdin. For SessionStart, add process-ancestry and
+//! Read hook JSON from stdin. For SessionStart and subsequent Codex hooks, add process-ancestry and
 //! window info, forward to the running app. Never prints, never fails, never blocks for long.
 use crate::{config, facts, model::Source};
 use serde_json::{json, Value};
@@ -237,7 +237,10 @@ fn dbg(m: &str) { if std::env::var_os("CLAUDE_TASKBAR_DEBUG").is_some() { eprint
 
 fn parse_payload(raw: &[u8], codex: bool) -> Option<Value> {
     let mut payload: Value = serde_json::from_slice(raw).ok().filter(Value::is_object)?;
-    if codex { payload["source"] = json!("codex"); }
+    if codex {
+        if payload["hook_event_name"] == "SessionStart" { payload["startup_source"] = payload["source"].take(); }
+        payload["source"] = json!("codex");
+    }
     Some(payload)
 }
 
@@ -247,7 +250,7 @@ fn forward(codex: bool) -> Option<()> {
     let mut payload = parse_payload(&raw, codex)?;
     let (addr, token) = endpoint()?;
     if !codex { dbg("endpoint ok"); }
-    if payload["hook_event_name"] == "SessionStart" { capture(&mut payload); }
+    if codex || payload["hook_event_name"] == "SessionStart" { capture(&mut payload); }
     post(addr, "/h", &token, payload.to_string().as_bytes()).ok()
 }
 
@@ -335,6 +338,26 @@ mod tests {
         std::fs::write(d.join("statusline-orig.json.old"), json!({"command": 5}).to_string()).unwrap();
         assert_eq!(original_statusline(&d, b"{}"), 1, "bad command");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test] fn codex_compaction_preserves_active_turn() {
+        use crate::{model::*, reducer::reduce};
+        let mut st = State::default();
+        let mut send = |event, source, now| {
+            let raw = json!({"hook_event_name":event,"source":source,"session_id":"x","tool_name":"shell","tool_use_id":"a"});
+            let payload = parse_payload(raw.to_string().as_bytes(), true).unwrap();
+            let h = Hook::parse(&payload).unwrap().unwrap();
+            reduce(&mut st, Input::Hook(h), now)
+        };
+        send("SessionStart", "startup", 0);
+        send("UserPromptSubmit", "", 100);
+        send("PreToolUse", "", 200);
+        send("SessionStart", "compact", 300);
+        let s = &st.sessions[0];
+        assert_eq!((s.own, s.turn_started_ms, s.open_bash()), (AgentState::Running, Some(100), true));
+        let stop = json!({"source":"codex","hook_event_name":"Stop","session_id":"x"});
+        let fx = reduce(&mut st, Input::Hook(Hook::parse(&stop).unwrap().unwrap()), 12_100);
+        assert!(fx.iter().any(|e| matches!(e, Effect::Notify(n) if n.kind == NotifyKind::Done && n.turn_ms == 12_000)));
     }
 
     #[test] fn codex_payload_overrides_startup_source() {

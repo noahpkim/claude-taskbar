@@ -51,6 +51,7 @@ pub enum Source { #[default] Claude, Codex }
 #[derive(Clone, Debug)]
 pub struct Hook {
     pub source: Source,
+    pub compact: bool,
     pub event: HookName,
     pub session_id: String,
     pub agent_id: Option<String>,
@@ -91,6 +92,7 @@ impl Hook {
         }
         Ok(Some(Hook {
             source: if v["source"] == "codex" { Source::Codex } else { Source::Claude },
+            compact: v["startup_source"] == "compact",
             event, session_id,
             agent_id: s("agent_id"), agent_type: s("agent_type"), cwd: s("cwd"),
             transcript_path: s("transcript_path"), tool_name: s("tool_name"),
@@ -136,11 +138,12 @@ pub struct SavedWindow { pub session_id: String, pub claude_pid: u32, pub claude
 pub struct WindowRef { pub pid: u32, pub hwnd: i64 }
 
 #[derive(Clone, Debug)]
-pub struct OpenTool { pub id: String, pub bash: bool }
+pub struct OpenTool { pub id: Option<String>, pub bash: bool, pub tool: ToolView }
 
 #[derive(Clone, Debug)]
 pub struct Subagent {
     pub id: String, pub agent_type: String, pub state: AgentState, pub tool: Option<ToolView>,
+    pub open_tools: Vec<OpenTool>,
     pub started_ms: u64, pub last_event_ms: u64, pub pending: Option<Pending>,
     pub label: Option<String>,
 }
@@ -244,6 +247,7 @@ impl Default for State {
 
 #[derive(Default, Clone, Debug)]
 pub struct SessionFacts {
+    pub pid: Option<u32>, pub created_ms: Option<u64>,
     pub pid_alive: Option<bool>, pub transcript_mtime_ms: Option<u64>,
     /// timestamp of the newest "[Request interrupted by user...]" row in the transcript tail (only probed while amber)
     pub interrupted_at_ms: Option<u64>,
