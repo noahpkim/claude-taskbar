@@ -3,7 +3,7 @@ import type { HooksStatus, MeterStyle, Settings, Show } from './contract';
 import { ACCESSORIES } from './layout';
 
 const SHOW: [Show, string][] = [['both', 'Both'], ['pips', 'Pips'], ['usage', 'Usage']];
-const STYLES: [MeterStyle, string][] = [['a', 'Lanes'], ['c', 'Rings'], ['d', 'Pill']];
+const STYLES: [MeterStyle, string][] = [['a', 'Readout'], ['c', 'Rings'], ['d', 'Pill'], ['b', 'Blocks']];
 export const WARN_MIN = 50, WARN_MAX = 95;
 type BoolKey = { [K in keyof Settings]-?: Settings[K] extends boolean ? K : never }[keyof Settings];
 

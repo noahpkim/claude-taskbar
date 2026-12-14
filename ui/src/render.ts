@@ -36,30 +36,28 @@ export function miniSprite(a: SubagentView, parent: Slot['source'], dpr: number,
   return pipSprite(`mini-${miniKind(a.state)}`, 14, dpr, source, source === 'codex' ? codexHeat : heat);
 }
 
-const RING_R = 14.5, RING_C = 2 * Math.PI * RING_R;
+const RING_R = 11, RING_C = 2 * Math.PI * RING_R;
+const shown = (l: Lane) => l.pct == null ? null : Math.min(l.pct, 100);
+// each provider carries its own number, coloured as its legend
+const pctHtml = (l: Lane) => `<span class="num ${l.kind === 'codex' ? 'cx' : 'claude'}"><b>${shown(l) ?? '--'}</b>${l.pct == null ? '' : '<i>%</i>'}</span>`;
+const barHtml = (l: Lane) => `<span class="bar ${l.kind}"><b style="width:${shown(l) ?? 0}%"></b></span>`;
+const blocksHtml = (l: Lane) => `<span class="blk ${l.kind}">${Array.from({ length: 10 }, (_, i) => `<i${i < Math.round((shown(l) ?? 0) / 10) ? ' class="on"' : ''}></i>`).join('')}</span>`;
+const ringHtml = (l: Lane) => `<svg class="ring${l.stale ? ' stale' : ''}" width="28" height="28" viewBox="0 0 28 28"><circle class="tr" cx="14" cy="14" r="${RING_R}"/>`
+  + `<circle class="fl ${l.kind}" cx="14" cy="14" r="${RING_R}" stroke-dasharray="${((shown(l) ?? 0) / 100) * RING_C} ${RING_C}" transform="rotate(-90 14 14)"/>`
+  + `<text x="14" y="14.5" text-anchor="middle" dominant-baseline="central">${shown(l) ?? '--'}</text></svg>`;
 
-const laneHtml = (l: Lane) => `<div class="ln${l.stale ? ' stale' : ''}"><span class="bar ${l.kind} ${l.level}"><b style="width:${l.pct ?? 0}%"></b>${tick(l.seven, 32)}</span></div>`;
-const tick = (seven: number | null, w: number) => seven == null ? '' : `<u class="t${seven >= 90 ? ' crit' : seven >= 80 ? ' on' : ''}" style="left:${Math.round((seven / 100) * (w - 1))}px"></u>`;
-const ringHtml = (l: Lane) => {
-  const p = l.pct ?? 0, ang = ((l.seven ?? 0) / 100) * 360;
-  return `<svg class="ring${l.stale ? ' stale' : ''}" width="32" height="32" viewBox="0 0 32 32"><circle class="tr" cx="16" cy="16" r="${RING_R}"/><circle class="fl ${l.kind} ${l.level}" cx="16" cy="16" r="${RING_R}" stroke-dasharray="${(p / 100) * RING_C} ${RING_C}" transform="rotate(-90 16 16)"/>`
-    + (l.seven == null ? '' : `<rect class="t${l.seven >= 90 ? ' crit' : l.seven >= 80 ? ' on' : ''}" x="15" y="0" width="2" height="5" transform="rotate(${ang} 16 16)"/>`)
-    + `<text x="16" y="16" text-anchor="middle" dominant-baseline="central">${l.pct == null ? '--' : l.pct >= 100 ? '99+' : l.pct}</text></svg>`;
-};
-
+/** a Readout, b Blocks, c Twin rings, d Split pill. The reset countdown follows the provider that is running out. */
 export function meterHtml(snap: Snapshot, style: string, hideReset: boolean, now: number) {
   const m = meterModel(snap, now);
   const cls = `use ${style}${style !== 'c' && m.stale ? ' stale' : ''}${m.big == null ? ' na' : ''}`;
-  if (style === 'c') {
-    const rings = m.lanes.map(ringHtml).join('');
-    return `<div class="${cls}" title="${esc(m.tip)}">${rings}</div>`;
-  }
-  // the big number belongs to the provider that drives it (Codex only when strictly higher)
-  const [cl, cx] = m.lanes, own = cx && cx.pct === m.big && cl.pct !== m.big ? 'cx' : 'claude';
-  const num = `<span class="num ${own}"><b>${m.big ?? '--'}</b>${m.big == null ? '' : '<i>%</i>'}</span>`;
-  const chip = hideReset || !m.chip ? '' : `<span class="rs">${m.chip}</span>`;
-  const lanes = m.lanes.map(laneHtml).join('');
-  return `<div class="${cls}" title="${esc(m.tip)}">${num}<div class="lanes">${lanes}</div>${chip}</div>`;
+  const tip = `title="${esc(m.tip)}"`;
+  const hot = hideReset || !m.chip ? undefined : m.lanes.find(l => l.pct === m.big && l.kind === 'claude') ?? m.lanes.find(l => l.pct === m.big);
+  const rs = hot ? `<span class="rs">${m.chip}</span>` : '';
+  const ln = (l: Lane, body: string) => `<span class="ln${l.stale ? ' stale' : ''}">${body}</span>`;
+  if (style === 'c') return `<div class="${cls}" ${tip}>${m.lanes.map(ringHtml).join('')}${rs}</div>`;
+  if (style === 'd') return `<div class="${cls}" ${tip}>${m.lanes.map(l => ln(l, pctHtml(l) + barHtml(l))).join('')}${rs}</div>`;
+  const track = style === 'b' ? blocksHtml : barHtml;
+  return `<div class="${cls}" ${tip}><div class="lanes">${m.lanes.map(l => ln(l, pctHtml(l) + track(l) + (l === hot ? rs : ''))).join('')}</div></div>`;
 }
 
 const badges = {

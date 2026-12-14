@@ -186,7 +186,7 @@ describe('name captions', () => {
 describe('shrink ladder', () => {
   const three = ['a', 'b', 'c'].map(id => sess(id, 'typing'));
   const at = (budgetPx: number) => buildLayout(withSessions(three, budgetPx));
-  it.each([['a', 76, 84], ['c', 32, 76], ['d', 100, 108]] as const)('only reserves a second lane in %s when Codex is recent', (style, single, paired) => {
+  it.each([['a', 76, 76], ['b', 89, 89], ['c', 36, 70], ['d', 48, 96]] as const)('only reserves a second lane in %s when Codex is recent', (style, single, paired) => {
     expect(meterWidth(style, false, false)).toBe(single);
     expect(meterWidth(style, true, false)).toBe(paired);
   });

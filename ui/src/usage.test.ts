@@ -186,22 +186,22 @@ describe('meter model', () => {
   const high = { ...codexUsage, fiveHour: at(95, 10).usage.fiveHour! };
   it('drops the reset before the waiting chip in Usage mode and keeps the selected meter style', () => {
     const s = stripSnapshot({ ...at(42), codexUsage: high, sessions: [snap.sessions[0]] }, 'usage');
-    const width = 12 + 84 + 16 + 28;
+    const width = 12 + 76 + 16 + 28;
     expect(buildLayout(s, [], undefined, {}, now)).toMatchObject({ width: width + RESET_CHIP, hideReset: false });
     expect(buildLayout({ ...s, budgetPx: width }, [], undefined, {}, now)).toMatchObject({
       width, hideReset: true, hideMeter: false, more: { count: 1, needsYou: 1 },
     });
-    expect(buildLayout(s, [], undefined, {}, now, 'c').width).toBe(12 + 76 + 16 + 28);
+    expect(buildLayout(s, [], undefined, {}, now, 'c').width).toBe(12 + 70 + 16 + 28 + RESET_CHIP);
   });
   it('reserves exactly the reset chip of the highest visible 5h window, Claude first on ties', () => {
     const width = (s: Snapshot) => buildLayout({ ...s, budgetPx: 1000 }, [], undefined, {}, now).width;
     const both = { ...at(42), codexUsage: high };
-    expect(width(both) - width(at(42))).toBe(8 + RESET_CHIP);
+    expect(width(both) - width(at(42))).toBe(RESET_CHIP);
     expect(meterModel({ ...at(75), codexUsage: high }, now)).toMatchObject({ big: 95, chip: '10m' });
     expect(meterModel({ ...at(95), codexUsage: high }, now).chip).toBe('1h 12m');
     const unknown = { ...at(75), codexUsage: { ...high, fiveHour: { ...high.fiveHour, resetsAtMs: null } } };
     expect(meterModel(unknown, now).chip).toBe('');
-    expect(width(unknown)).toBe(width(at(42)) + 8);
+    expect(width(unknown)).toBe(width(at(42)));
   });
   it('keeps Codex resets and weekly details alongside a Claude error', () => {
     const m = meterModel({ ...snap, usage: { ...snap.usage, status: 'unavailable', reason: 'no-token', fetchedAtMs: null, fiveHour: null, sevenDay: null }, codexUsage: high }, now);

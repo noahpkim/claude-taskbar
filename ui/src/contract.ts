@@ -34,7 +34,7 @@ export interface UsageView {
   ageMs: number | null; // snapshot time - fetchedAtMs, null before the first success; status 'stale' is the stale flag
   fiveHourFullAtMs: number | null; // forecast: when the 5h limit is reached at the current pace, null = no forecast
 }
-export type MeterStyle = 'a' | 'c' | 'd';
+export type MeterStyle = 'a' | 'b' | 'c' | 'd';
 export type Show = 'both' | 'pips' | 'usage';
 export type Placement = 'auto' | 'left' | 'right';
 export interface Monitor { id: string; label: string; primary: boolean }

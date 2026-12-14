@@ -28,10 +28,11 @@ export function order(sessions: SessionView[], prev: string[] = []): SessionView
   return [...sessions].sort((a, b) => (pos(a.id) - pos(b.id)) || (a.startedAtMs - b.startedAtMs));
 }
 
-/** A lanes use 76/84 px, C rings 32/88, and D adds 24 px of padding around A. */
+/** Readout and Blocks stack one row per provider; Rings and Pill sit side by side. Matches strip.css. */
 export const RESET_CHIP = 52;
 export function meterWidth(style: MeterStyle, codex: boolean, reset: boolean): number {
-  return style === 'c' ? (codex ? 76 : 32) : (codex ? 84 : 76) + (style === 'd' ? 24 : 0) + (reset ? RESET_CHIP : 0);
+  const base = { a: 76, b: 89, c: codex ? 70 : 36, d: codex ? 96 : 48 }[style];
+  return base + (reset ? RESET_CHIP : 0);
 }
 const PAD = 12, GAP = 16, SLOT_GAP = 10, MORE = 28, BADGE = 24, SLOT_PAD = 8, MINI_GAP = 2;
 /** A single subagent always shows its own mini; the count badge is for two or more. */

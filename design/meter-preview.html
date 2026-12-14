@@ -1,0 +1,65 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="../ui/public/tokens.css">
+<style>
+* { box-sizing: border-box; margin: 0; }
+body { background: #111; font: 11px/1 var(--font); padding: 12px; display: grid; gap: 10px; }
+.sheet { display: grid; grid-template-columns: 120px repeat(2, 300px); gap: 8px 10px; align-items: center; }
+.lbl { color: #bbb; font: 600 12px var(--font-text); } .lbl small { display: block; color: #888; font-weight: 400; margin-top: 3px; }
+.bar { background: var(--bar); color: var(--text); height: 48px; display: flex; align-items: center; gap: 14px; padding: 0 10px; border-radius: 6px; font-variant-numeric: tabular-nums; }
+.pip { width: 24px; height: 24px; background: url(../ui/public/sprites/typing.png) 0 0 / 96px 24px; image-rendering: pixelated; flex: none; }
+.bot { background-image: url(../ui/public/sprites/codex/typing.png); }
+.cl { color: var(--mk-claude); } .cx { color: var(--mk-cx); }
+.pc { font-size: 9px; color: var(--text-2); font-weight: 600; margin-left: 1px; }
+.dim { color: var(--text-2); }
+
+/* 1. Readout: each provider gets its own number + bar */
+.ro { display: grid; grid-template-columns: auto 44px auto; gap: 5px 6px; align-items: center; }
+.ro .n { font: 600 12px/1 var(--font); text-align: right; min-width: 30px; }
+.tr { height: 3px; border-radius: 2px; background: var(--meter-track); overflow: hidden; }
+.tr b { display: block; height: 100%; border-radius: 2px; }
+.tr .cl, .seg .cl { background: var(--mk-claude); } .tr .cx, .seg .cx { background: var(--mk-cx); }
+.ro .r { font-size: 10px; color: var(--text-2); }
+
+/* 2. Twin rings: number inside, provider stroke */
+.rings { display: flex; gap: 6px; align-items: center; }
+.rings svg circle { fill: none; stroke-width: 2.5; stroke-linecap: round; }
+.rings .t { stroke: var(--meter-track); }
+.rings text { font: 600 10px var(--font); fill: var(--text); }
+.rings .r { font-size: 10px; color: var(--text-2); margin-left: 2px; }
+
+/* 3. Split pill */
+.pill { display: flex; height: 28px; border-radius: 14px; background: var(--pill-bg); box-shadow: inset 0 0 0 1px var(--pill-edge); overflow: hidden; }
+.pill .c { position: relative; display: flex; align-items: center; padding: 0 10px; font: 600 12px var(--font); }
+.pill .c + .c { box-shadow: inset 1px 0 0 var(--pill-edge); }
+.pill .pt { position: absolute; left: 8px; right: 8px; bottom: 5px; height: 2px; }
+.pill .c i { position: absolute; left: 8px; right: 8px; bottom: 5px; height: 2px; border-radius: 1px; background: var(--meter-track); font-style: normal; }
+.pill .c i b { display: block; height: 100%; border-radius: 1px; } .pill b.cl { background: var(--mk-claude); } .pill b.cx { background: var(--mk-cx); }
+
+/* 4. Clock: two text lines like the Windows clock */
+.clock { display: grid; gap: 3px; text-align: right; font: 400 12px/1.1 var(--font); }
+.clock b { font-weight: 600; }
+
+/* 5. Segmented: 10-step blocks, pixel feel that matches Pip */
+.segw { display: grid; grid-template-columns: auto auto; gap: 4px 6px; align-items: center; }
+.segw .n { font: 600 11px var(--font); text-align: right; }
+.seg { display: flex; gap: 1px; } .seg i { width: 4px; height: 6px; background: var(--meter-track); border-radius: 1px; }
+</style></head><body>
+<div class="sheet" id="s"></div>
+<script>
+const C = 42, X = 80, RESET = '3h 55m';
+const ring = (p, k) => { const r = 11, c = 2 * Math.PI * r;
+  return `<svg width="28" height="28" viewBox="0 0 28 28"><circle class="t" cx="14" cy="14" r="${r}"/><circle cx="14" cy="14" r="${r}" stroke="var(--mk-${k})" stroke-dasharray="${p / 100 * c} ${c}" transform="rotate(-90 14 14)"/><text x="14" y="14.5" text-anchor="middle" dominant-baseline="central">${p}</text></svg>`; };
+const segs = (p, k) => `<span class="seg">${Array.from({ length: 10 }, (_, i) => `<i${i < Math.round(p / 10) ? ` class="${k}"` : ''}></i>`).join('')}</span>`;
+const designs = [
+  ['1 · Readout', 'Lanes, redone: each bar gets its own number', `<div class="ro">
+     <span class="n cl">${C}<span class="pc">%</span></span><span class="tr"><b class="cl" style="width:${C}%"></b></span><span></span>
+     <span class="n cx">${X}<span class="pc">%</span></span><span class="tr"><b class="cx" style="width:${X}%"></b></span><span class="r">${RESET}</span></div>`],
+  ['2 · Twin rings', 'Smaller rings, number inside each', `<div class="rings">${ring(C, 'claude')}${ring(X, 'cx')}<span class="r">${RESET}</span></div>`],
+  ['3 · Split pill', 'One capsule, a half per provider', `<div class="pill"><span class="c cl">${C}<span class="pc">%</span><span class="tr pt"><b class="cl" style="width:${C}%"></b></span></span><span class="c cx">${X}<span class="pc">%</span><span class="tr pt"><b class="cx" style="width:${X}%"></b></span></span></div>`],
+  ['4 · Clock', 'Text only, set like the Windows clock', `<div class="clock"><span><b class="cl">${C}%</b></span><span><span class="dim">${RESET} · </span><b class="cx">${X}%</b></span></div>`],
+  ['5 · Blocks', 'Pixel blocks that match Pip', `<div class="segw"><span class="n cl">${C}%</span>${segs(C, 'cl')}<span class="n cx">${X}%</span>${segs(X, 'cx')}</div>`],
+];
+const strip = (theme, html) => `<div class="bar" data-theme="${theme}">${html}<span class="pip"></span><span class="pip bot"></span></div>`;
+document.getElementById('s').innerHTML = designs.map(([t, d, h]) => `<div class="lbl">${t}<small>${d}</small></div>${strip('dark', h)}${strip('light', h)}`).join('');
+</script></body></html>
