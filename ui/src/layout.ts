@@ -75,10 +75,11 @@ function baseWidth(s: { id: string; miniCount: number }, foldMinis: boolean) {
   return SLOT_PAD + 24 + minis;
 }
 
-/** Estimated hover card height in px (the window is sized from this; the card page is fixed-width). */
+/** Hover card height in px, measured from the rendered card (the window is sized from this; the card page is fixed-width). */
 export function cardHeight(s: SessionView): number {
-  const subs = Math.min(s.subagents.length, 6);
-  return 24 + 18 + 24 + 38 + (s.burnShare == null ? 0 : 20) + (subs ? 19 + 22 * subs : 0) + 24 + 2;
+  const need = s.state === 'needs-permission';
+  const rows = Math.min(s.subagents.length, 4) + (s.subagents.length > 4 ? 1 : 0);
+  return 62 + (s.tool || (need && s.pending) ? 22 : 0) + (rows ? 5 + 22 * rows : 0) + (need ? 22 : 0);
 }
 
 /** The strip owns accessory assignment and publishes it so the card window shows the same icon. */

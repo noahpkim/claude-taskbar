@@ -5,7 +5,7 @@ import { codexStale, codexTip, fmtDuration, meter, meterModel, recentCodex } fro
 import { cardHtml, subagentName, subagentNames } from './cardView';
 import { statsHtml } from './statsView';
 import { meterHtml } from './render';
-import { buildLayout, publishAccessories, RESET_CHIP } from './layout';
+import { buildLayout, cardHeight, publishAccessories, RESET_CHIP } from './layout';
 
 const snap = fixture as unknown as Snapshot;
 const now = snap.usage.fetchedAtMs!;
@@ -82,7 +82,8 @@ describe('hover card', () => {
     expect(h).toContain('Bash npm test');
     expect(h).toContain('Find usage of the poller');
     expect(h).not.toContain('context');
-    expect(h).toContain('Click to answer in the terminal');
+    expect(h).toContain('Click to answer');
+    expect(h).not.toContain('cache');
   });
   it('names subagent rows: label first, prettified type otherwise, numbers only identical text', () => {
     const s = (type: string, label: string | null = null) => ({ type, label });
@@ -98,11 +99,22 @@ describe('hover card', () => {
   });
   it('shows per-session tokens and cost only when known', () => {
     const s = snap.sessions[0];
-    expect(cardHtml(s, 0, 1, { tokens: 1_240_000, estCostUsd: 3.824, messages: 5 })).toContain('1.2M tokens · $3.82 est.');
-    expect(cardHtml(s, 0, 1)).not.toContain('tokens');
+    expect(cardHtml(s, 0, 1, { tokens: 1_240_000, estCostUsd: 3.824, messages: 5 })).toContain(' · $3.82</div>');
+    expect(cardHtml(s, 0, 1)).not.toContain('$');
   });
-  it('adopted sessions say elapsed is unknown', () => {
-    expect(cardHtml({ ...snap.sessions[0], adopted: true, canFocus: false, state: 'thinking' }, 0, 1)).toContain('elapsed unknown');
+  it('adopted sessions say they started before the widget; no hint unless it needs you', () => {
+    const h = cardHtml({ ...snap.sessions[0], adopted: true, canFocus: false, state: 'thinking' }, 0, 1);
+    expect(h).toContain('>started before widget</div>');
+    expect(h).not.toContain('class="hint"');
+  });
+  it('caps subagent rows at 4 with a +N more line and sizes the window to match', () => {
+    const s = snap.sessions[0], a = s.subagents[0];
+    const six = { ...s, state: 'thinking' as const, tool: null, pending: null, subagents: Array.from({ length: 6 }, (_, i) => ({ ...a, id: `x${i}` })) };
+    const h = cardHtml(six, 0, 1);
+    expect(h.match(/class="t"/g)).toHaveLength(4);
+    expect(h).toContain('+2 more');
+    expect(cardHeight(six)).toBe(62 + 5 + 22 * 5);
+    expect(cardHeight({ ...six, subagents: [] })).toBe(62);
   });
 });
 

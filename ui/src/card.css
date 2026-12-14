@@ -1,20 +1,21 @@
 * { box-sizing: border-box; margin: 0; }
 html, body { background: transparent; overflow: hidden; user-select: none; cursor: default; }
-#card { width: 268px; background: var(--card); border: 1px solid var(--card-edge); border-radius: var(--r-2); box-shadow: var(--card-shadow);
+#card { width: 248px; background: var(--card); border: 1px solid var(--card-edge); border-radius: var(--r-2); box-shadow: var(--card-shadow);
   color: var(--text); font: 13px/1.3 var(--font-text); padding: 12px 14px; }
 #card[hidden] { display: none; }
 .hd { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.burn { display: flex; align-items: center; gap: 5px; }
 .fi { flex: none; width: var(--px, 8px); height: var(--h, 9px); background: 0 0 / 100% 100% no-repeat; image-rendering: pixelated; }
 .hd b { font: 600 14px var(--font-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st { color: var(--text-2); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .st.need { color: var(--warn); font-weight: 600; }
-.tool { margin-top: 8px; font: 12px/1.35 "Cascadia Mono", Consolas, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.meta { margin-top: 4px; color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
-.sub { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--card-edge); display: grid; grid-template-columns: 14px 1fr auto auto; gap: 4px 8px; align-items: center; font-size: 12px; }
+.tool { margin-top: 6px; font: 12px/1.35 "Cascadia Mono", Consolas, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meta { margin-top: 3px; color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.sub { margin-top: 10px; display: grid; grid-template-columns: 14px 1fr auto; gap: 6px 8px; align-items: center; font-size: 12px; }
 .sub .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sub .s, .sub .e { color: var(--text-2); font-variant-numeric: tabular-nums; }
-.hint { margin-top: 10px; color: var(--text-3); font-size: 11px; }
+.sub .e { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.sub .need { color: var(--warn); font-weight: 600; }
+.sub .more { grid-column: 2 / -1; color: var(--text-3); }
+.hint { margin-top: 8px; color: var(--text-3); font-size: 11px; }
 #card.stats { width: 248px; max-height: 100vh; overflow-y: auto; font-variant-numeric: tabular-nums; }
 .stats .pv + .pv { margin-top: 14px; }
 .nm { display: flex; align-items: center; gap: 6px; font-weight: 600; }
@@ -27,6 +28,6 @@ html, body { background: transparent; overflow: hidden; user-select: none; curso
 @keyframes fade-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { #card.in { animation: none; } }
 .project { overflow: hidden; text-overflow: ellipsis; }
-.codex { color: var(--cx); }
+.codex { color: var(--cx); font-size: 11px; font-weight: 400; }
 .hd b { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .ai { flex: none; width: var(--px, 12px); height: var(--px, 12px); background: 0 0 / 100% 100% no-repeat; image-rendering: pixelated; }

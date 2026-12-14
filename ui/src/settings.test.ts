@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import fixture from '../../src-tauri/tests/fixtures/snapshot.example.json';
 import type { Snapshot } from './contract';
-import { burnRow } from './cardView';
+import { flameIcon } from './cardView';
 import { ctxStage, heatStep } from './heat';
 import { ACCESSORIES, assignAccessories, buildLayout } from './layout';
 import { dockLayout, positionHtml } from './placement';
@@ -99,10 +99,8 @@ describe('usage heat and context backpack', () => {
     const s = { ...snap.sessions[0], contextPct: 75, burnHot: true, burnShare: 0.62 };
     const l = buildLayout({ ...snap, sessions: [s] });
     expect(l.slots[0]).toMatchObject({ ctx: 2, hot: true });
-    expect(burnRow(s, 2)).toContain('Using 62% of the last hour');
-    expect(burnRow(s, 2)).toContain('class="fi"');
-    expect(burnRow({ ...s, burnHot: false }, 2)).not.toContain('class="fi"');
-    expect(burnRow({ ...s, burnShare: null }, 2)).toBe('');
+    expect(flameIcon(s, 2)).toContain('class="fi"');
+    expect(flameIcon({ ...s, burnHot: false }, 2)).toBe('');
   });
 });
 

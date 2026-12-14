@@ -66,7 +66,7 @@ root.addEventListener('pointerover', e => {
   showT = window.setTimeout(() => {
     const s = snap.sessions.find(x => x.id === id);
     if (!s) return;
-    const req: CardRequest = { kind: 'agent', sessionId: id, anchorX: Math.round(el.getBoundingClientRect().left), width: 268, height: cardHeight(s) };
+    const req: CardRequest = { kind: 'agent', sessionId: id, anchorX: Math.round(el.getBoundingClientRect().left), width: 248, height: cardHeight(s) };
     statsOpen = false;
     void invoke('show_card', { req });
   }, 200);

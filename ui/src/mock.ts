@@ -63,7 +63,7 @@ export async function installMock() {
     if (cmd === 'hooks_status') return { state: q.get('hooks') ?? 'installed', text: q.get('hooks') === 'failed' ? 'Could not write settings.json' : '' };
     if (cmd === 'install_hooks') return { state: 'installed', text: '' };
     if (cmd === 'uninstall_hooks') return { state: 'not-installed', text: '' };
-    if (cmd === 'get_card') return card === 'stats' ? { kind: 'stats', anchorX: 0, width: 248, height: 188 } : card == null ? null : { kind: 'agent', sessionId: snap.sessions[+card]?.id, anchorX: 0, width: 268, height: 200 };
+    if (cmd === 'get_card') return card === 'stats' ? { kind: 'stats', anchorX: 0, width: 248, height: 188 } : card == null ? null : { kind: 'agent', sessionId: snap.sessions[+card]?.id, anchorX: 0, width: 248, height: 200 };
     if (cmd === 'focus_session') return { ok: true, reason: null };
   }, { shouldMockEvents: true });
 }
