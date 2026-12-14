@@ -15,7 +15,7 @@
   --need-well: rgba(255,178,36,.10);  /* needs-permission slot chip: 10% amber fill + 1px --warn edge, radius 6 (Sprint 8: was a muddy 16% tile) */
   --need-edge: #FFB224;
   /* meter (Sprint 8; see STYLE.md "Meter styles") */
-  --mk-claude: #D8724A;  --mk-cx: #4DD6E8;   /* meter identity markers, only drawn when Codex is active */
+  --mk-claude: #D8724A;  --mk-cx: #4CC5F0;   /* meter identity colours: Claude orange, Codex blue-cyan */
   --meter-fill: #A8A8AE;     /* calm fill (<70%): neutral, never green */
   --meter-track: rgba(242,242,242,.16);
   --pill-bg: rgba(255,255,255,.06);  --pill-bg-hover: rgba(255,255,255,.10);  --pill-bg-press: rgba(255,255,255,.04);  --pill-edge: rgba(255,255,255,.09);
@@ -39,7 +39,7 @@
   --hover: rgba(0,0,0,.06);
   --need-well: rgba(143,87,0,.10);
   --need-edge: #8F5700;
-  --mk-claude: #C4572F;  --mk-cx: #1E7E90;
+  --mk-claude: #C4572F;  --mk-cx: #1D6F9A;
   --meter-fill: #5C5C62;
   --meter-track: rgba(27,27,27,.12);
   --pill-bg: rgba(0,0,0,.04);  --pill-bg-hover: rgba(0,0,0,.07);  --pill-bg-press: rgba(0,0,0,.03);  --pill-edge: rgba(0,0,0,.08);

@@ -15,11 +15,7 @@ html, body { background: transparent; overflow: hidden; user-select: none; curso
 .num i { font: 600 11px/1 var(--font); font-style: normal; color: var(--text-2); }
 .lanes { display: flex; flex-direction: column; gap: 4px; }
 .ln { display: flex; align-items: center; gap: 4px; }
-.mk { width: 4px; height: 4px; background: var(--mk-cx); }
-.mk.claude { border-radius: 50%; background: var(--mk-claude); }
-.mk.dim { opacity: .5; }
 .use.c { gap: 4px; }
-.ring + .mk { margin-left: 4px; }
 .bar { width: 32px; height: 4px; border-radius: 2px; background: var(--meter-track); position: relative; overflow: visible; }
 .bar b { display: block; height: 100%; border-radius: 2px; background: var(--meter-fill); transition: width 200ms; }
 .bar.claude b { background: var(--mk-claude); } .bar.codex b { background: var(--mk-cx); }
@@ -29,7 +25,7 @@ html, body { background: transparent; overflow: hidden; user-select: none; curso
 .rs { width: 44px; color: var(--text-2); }
 .use.na .num b { color: var(--text-2); }
 .use.stale > :is(.num, .rs), .use.d.stale::before, .ln.stale, .ring.stale { opacity: .6; }
-[data-theme="light"] :is(.mk.dim, .ln.stale) { opacity: 1; }
+[data-theme="light"] .ln.stale { opacity: 1; }
 [data-theme="light"] .ln.stale .bar { opacity: .6; }
 .use.d { height: 36px; padding: 0 12px; border-radius: 18px; position: relative; isolation: isolate; }
 .use.d::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--pill-bg); box-shadow: inset 0 0 0 1px var(--pill-edge); transition: background 120ms; }

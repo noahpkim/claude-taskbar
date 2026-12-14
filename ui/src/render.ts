@@ -36,11 +36,9 @@ export function miniSprite(a: SubagentView, parent: Slot['source'], dpr: number,
   return pipSprite(`mini-${miniKind(a.state)}`, 14, dpr, source, source === 'codex' ? codexHeat : heat);
 }
 
-/** The one place that draws the Claude/Codex identity marker (circle = Claude, square = Codex). */
-const marker = (kind: Lane['kind'], dim = false) => `<i class="mk ${kind}${dim ? ' dim' : ''}"></i>`;
 const RING_R = 14.5, RING_C = 2 * Math.PI * RING_R;
 
-const laneHtml = (l: Lane, mark: string) => `<div class="ln${l.stale ? ' stale' : ''}">${mark}<span class="bar ${l.kind} ${l.level}"><b style="width:${l.pct ?? 0}%"></b>${tick(l.seven, 32)}</span></div>`;
+const laneHtml = (l: Lane) => `<div class="ln${l.stale ? ' stale' : ''}"><span class="bar ${l.kind} ${l.level}"><b style="width:${l.pct ?? 0}%"></b>${tick(l.seven, 32)}</span></div>`;
 const tick = (seven: number | null, w: number) => seven == null ? '' : `<u class="t${seven >= 90 ? ' crit' : seven >= 80 ? ' on' : ''}" style="left:${Math.round((seven / 100) * (w - 1))}px"></u>`;
 const ringHtml = (l: Lane) => {
   const p = l.pct ?? 0, ang = ((l.seven ?? 0) / 100) * 360;
@@ -52,15 +50,13 @@ const ringHtml = (l: Lane) => {
 export function meterHtml(snap: Snapshot, style: string, hideReset: boolean, now: number) {
   const m = meterModel(snap, now);
   const cls = `use ${style}${style !== 'c' && m.stale ? ' stale' : ''}${m.big == null ? ' na' : ''}`;
-  const paired = m.lanes.length > 1;
   if (style === 'c') {
-    const rings = m.lanes.map(l => (paired ? marker(l.kind) : '') + ringHtml(l)).join('');
+    const rings = m.lanes.map(ringHtml).join('');
     return `<div class="${cls}" title="${esc(m.tip)}">${rings}</div>`;
   }
   const num = `<span class="num"><b>${m.big ?? '--'}</b>${m.big == null ? '' : '<i>%</i>'}</span>`;
   const chip = hideReset || !m.chip ? '' : `<span class="rs">${m.chip}</span>`;
-  const driver = m.lanes.find(l => l.pct === m.big);
-  const lanes = m.lanes.map(l => laneHtml(l, paired ? marker(l.kind, l !== driver) : '')).join('');
+  const lanes = m.lanes.map(laneHtml).join('');
   return `<div class="${cls}" title="${esc(m.tip)}">${num}<div class="lanes">${lanes}</div>${chip}</div>`;
 }
 
