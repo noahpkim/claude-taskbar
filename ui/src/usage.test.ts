@@ -123,10 +123,10 @@ describe('stats popover', () => {
         { ...snap.usage, fiveHour: limit(78, new Date(2026, 11, 14, 23, 15)), sevenDay: limit(95, new Date(2026, 11, 19, 16)) },
         { ...codexUsage, fiveHour: limit(91, tomorrow), sevenDay: limit(72, new Date(2026, 11, 20, 17)) });
       const [claude, gpt] = h.split('</section>');
-      expect(claude).toMatch(/class="pv claude warn".*class="mk claude"><\/i>Claude<\/span><b>78%<\/b>/);
+      expect(claude).toMatch(/class="pv p-claude warn".*class="nm">Claude<\/span><b>78%<\/b>/);
       expect(claude).toContain('<div class="bar"><i style="width:78%"></i></div>');
       expect(claude).toMatch(/<span>resets 11:15 pm<\/span><span class="crit" title="Weekly limit resets [^"]+">week 95%<\/span>/);
-      expect(gpt).toMatch(/class="pv codex crit".*class="mk codex"><\/i>GPT<\/span><b>91%<\/b>/);
+      expect(gpt).toMatch(/class="pv p-codex crit".*class="nm">GPT<\/span><b>91%<\/b>/);
       expect(gpt).toContain('<div class="bar"><i style="width:91%"></i></div>');
       expect(gpt).toContain(`<span>resets ${weekday} 1 am</span>`);
       expect(gpt).toMatch(/<span class="warn" title="Weekly limit resets [^"]+">week 72%<\/span>/);
@@ -210,12 +210,12 @@ describe('meter model', () => {
     expect(m.lanes.map(l => l.kind)).toEqual(['claude', 'codex']);
     expect(meterModel(at(42), now).lanes).toHaveLength(1);
   });
-  it.each(['a', 'c', 'd'])('marks both providers in %s only while Codex is recent', style => {
+  it.each(['a', 'c', 'd'])('colours each provider in %s and drops Codex once it is old', style => {
     const both = { ...at(20), codexUsage };
-    const html = meterHtml(both, style, false, now);
-    expect(html).toContain(style === 'c' ? 'class="mk claude"' : 'class="mk claude dim"');
-    expect(html).toContain('class="mk codex"');
-    expect(meterHtml(both, style, false, now + 5 * 3600_000)).not.toContain('class="mk ');
+    const k = style === 'c' ? 'fl' : 'bar';
+    expect(meterHtml(both, style, false, now)).toMatch(new RegExp(`class="${k} claude[^"]*".*class="${k} codex`));
+    expect(meterHtml(both, style, false, now + 5 * 3600_000)).not.toContain(`${k} codex`);
+    expect(meterHtml(both, style, false, now)).not.toContain('class="mk');
   });
   it.each(['a', 'd'])('unavailable in %s uses the same value slot as the percentage number', style => {
     const unavailable = { ...snap, codexUsage: null, usage: { ...snap.usage, status: 'unavailable', fiveHour: null, reason: 'network' } } as const;

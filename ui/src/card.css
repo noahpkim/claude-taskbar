@@ -17,13 +17,11 @@ html, body { background: transparent; overflow: hidden; user-select: none; curso
 .hint { margin-top: 10px; color: var(--text-3); font-size: 11px; }
 #card.stats { width: 248px; max-height: 100vh; overflow-y: auto; font-variant-numeric: tabular-nums; }
 .stats .pv + .pv { margin-top: 14px; }
-.mk { width: 6px; height: 6px; background: var(--mk-cx); }
-.mk.claude { border-radius: 50%; background: var(--mk-claude); }
 .nm { display: flex; align-items: center; gap: 6px; font-weight: 600; }
 .pv > .hd b { font: 600 18px var(--font); }
 .pv .bar { height: 4px; margin: 6px 0 4px; border-radius: 2px; background: var(--meter-track); overflow: hidden; }
 .pv .bar i { display: block; height: 100%; border-radius: 2px; background: var(--meter-fill); }
-.pv.claude .bar i { background: var(--mk-claude); } .pv.codex .bar i { background: var(--mk-cx); }
+.pv.p-claude .bar i { background: var(--mk-claude); } .pv.p-codex .bar i { background: var(--mk-cx); }
 .pv.warn .bar i { background: var(--warn); } .pv.crit .bar i { background: var(--crit); }
 .pv.warn > .hd b, .st .warn { color: var(--warn); } .pv.crit > .hd b, .st .crit { color: var(--crit); }
 .today { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--card-edge); }

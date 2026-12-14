@@ -16,12 +16,12 @@ const clock = (ms: number) => {
 };
 
 function provider(kind: 'claude' | 'codex', u: UsageView | CodexUsage | null | undefined, stale = false) {
-  const name = `<span class="nm"><i class="mk ${kind}"></i>${kind === 'claude' ? 'Claude' : 'GPT'}</span>`;
+  const name = `<span class="nm">${kind === 'claude' ? 'Claude' : 'GPT'}</span>`;
   const five = u?.fiveHour, week = u?.sevenDay;
   if (!five && !week) return `<section class="pv">${name}<div class="st">${kind === 'claude' ? 'Usage unavailable' : 'No Codex usage yet'}</div></section>`;
   const when = stale && u?.ageMs != null ? `updated ${Math.floor(u.ageMs / 60000)}m ago` : five?.resetsAtMs ? `resets ${clock(five.resetsAtMs)}` : '';
   const wk = week ? `<span class="${level(week.pct)}" title="${week.resetsAtMs ? `Weekly limit resets ${resetLabel(week.resetsAtMs)}` : 'Weekly limit'}">week ${week.pct}%</span>` : '';
-  return `<section class="pv ${kind} ${five ? level(five.pct) : ''}"><div class="hd">${name}<b>${five ? `${five.pct}%` : '--'}</b></div>`
+  return `<section class="pv p-${kind} ${five ? level(five.pct) : ''}"><div class="hd">${name}<b>${five ? `${five.pct}%` : '--'}</b></div>`
     + `<div class="bar"><i style="width:${five?.pct ?? 0}%"></i></div><div class="hd st"><span>${when}</span>${wk}</div></section>`;
 }
 
