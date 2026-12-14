@@ -326,9 +326,9 @@ mod tests {
         assert_eq!(std::fs::read_to_string(r.backup.unwrap()).unwrap(), original);
         let installed = read();
         let hooks = installed["hooks"].as_object().unwrap();
-        assert_eq!(hooks.len(), 8);
+        assert_eq!(hooks.len(), 10);
         let cmd = format!("{} --hook --codex", plan(&c).exe.display());
-        for event in ["SessionStart","UserPromptSubmit","PreToolUse","PermissionRequest","PostToolUse","Stop","Interrupt","SessionEnd"] {
+        for event in ["SessionStart","UserPromptSubmit","PreToolUse","PermissionRequest","PostToolUse","SubagentStart","SubagentStop","Stop","Interrupt","SessionEnd"] {
             assert_eq!(hooks[event].as_array().unwrap().last().unwrap(),
                 &json!({"hooks":[{"type":"command","command":cmd,"timeout":2}]}));
         }
