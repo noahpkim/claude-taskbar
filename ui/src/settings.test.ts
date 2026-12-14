@@ -9,7 +9,7 @@ import { activeReaction, waitLabel } from './reactions';
 import { accessoriesHtml, applyAccessory, applyChange, hooksHtml, settingsHtml } from './settingsView';
 
 const snap = fixture as unknown as Snapshot;
-const defaults = { placement: 'auto' as const, monitor: null, soundsPermission: true, soundsDone: true, toastPermission: true, toastDone: false, toastUsage: true, usageWarnPct: 80, startWithWindows: false, accessories: {} };
+const defaults = { placement: 'auto' as const, monitor: null, soundsPermission: true, soundsDone: true, toastPermission: true, toastDone: false, toastUsage: true, usageWarnPct: 80, startWithWindows: false, accessoriesEnabled: false, meterStyle: 'a' as const, accessories: {} };
 
 describe('settings form', () => {
   it('renders one labelled control per setting with the stored values', () => {

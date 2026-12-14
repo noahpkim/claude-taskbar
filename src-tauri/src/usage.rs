@@ -96,10 +96,10 @@ pub fn next_view(prev: &UsageView, res: Result<(Option<UsageWindow>, Option<Usag
     let next_poll_at_ms = Some(now_ms + delay);
     match res {
         Ok((five_hour, seven_day)) => UsageView { status: UsageStatus::Ok, reason: None, five_hour, seven_day,
-            fetched_at_ms: Some(now_ms), next_poll_at_ms, five_hour_full_at_ms: None },
+            fetched_at_ms: Some(now_ms), next_poll_at_ms, five_hour_full_at_ms: None, age_ms: None },
         Err(f) if prev.fetched_at_ms.is_some() => UsageView { status: UsageStatus::Stale, reason: Some(f.reason), next_poll_at_ms, ..prev.clone() },
         Err(f) => UsageView { status: UsageStatus::Unavailable, reason: Some(f.reason), five_hour: None, seven_day: None,
-            fetched_at_ms: None, next_poll_at_ms, five_hour_full_at_ms: None },
+            fetched_at_ms: None, next_poll_at_ms, five_hour_full_at_ms: None, age_ms: None },
     }
 }
 

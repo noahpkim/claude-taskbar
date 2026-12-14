@@ -24,14 +24,17 @@ export interface UsageWindow { pct: number; precise: number; resetsAtMs: number 
 export interface CodexUsage {
   fiveHour: UsageWindow | null; sevenDay: UsageWindow | null;
   observedAtMs: number;
+  ageMs: number; stale: boolean; // ageMs = snapshot time - observedAtMs; stale = ageMs > 10 min (limits only refresh while Codex runs)
 }
 export interface UsageView {
   status: 'ok' | 'stale' | 'unavailable';
   reason: null | 'no-token' | 'expired' | 'rate-limited' | 'network' | 'bad-response';
   fiveHour: UsageWindow | null; sevenDay: UsageWindow | null;
   fetchedAtMs: number | null; nextPollAtMs: number | null;
+  ageMs: number | null; // snapshot time - fetchedAtMs, null before the first success; status 'stale' is the stale flag
   fiveHourFullAtMs: number | null; // forecast: when the 5h limit is reached at the current pace, null = no forecast
 }
+export type MeterStyle = 'a' | 'c' | 'd';
 export type Placement = 'auto' | 'left' | 'right';
 export interface Monitor { id: string; label: string; primary: boolean }
 export interface Dock { edge: 'bottom' | 'top' | 'left' | 'right'; side: 'left' | 'right' | 'float' }
@@ -71,6 +74,8 @@ export interface Settings {
   toastPermission: boolean; toastDone: boolean; toastUsage: boolean;
   usageWarnPct: number; // 50..95
   startWithWindows: boolean;
+  accessoriesEnabled: boolean; // opt-in; default false (true on migration when accessories was non-empty)
+  meterStyle: MeterStyle; // default 'a'
   accessories: Record<string, string>; // project name -> accessory name (design/sprites/accessories.json); default {}
 }
 export interface HooksStatus { state: 'installed' | 'not-installed' | 'outdated' | 'failed'; text: string }

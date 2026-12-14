@@ -187,12 +187,15 @@ pub struct UsageView {
     /// when the 5-hour window is expected to hit 100% at the recent pace; None when flat or it resets first
     #[serde(default)]
     pub five_hour_full_at_ms: Option<u64>,
+    /// snapshot time - fetched_at_ms; filled when the snapshot is built
+    #[serde(default)]
+    pub age_ms: Option<u64>,
 }
 
 impl Default for UsageView {
     fn default() -> Self {
         UsageView { status: UsageStatus::Unavailable, reason: None, five_hour: None, seven_day: None,
-            fetched_at_ms: None, next_poll_at_ms: None, five_hour_full_at_ms: None }
+            fetched_at_ms: None, next_poll_at_ms: None, five_hour_full_at_ms: None, age_ms: None }
     }
 }
 
@@ -200,6 +203,11 @@ impl Default for UsageView {
 #[serde(rename_all = "camelCase")]
 pub struct CodexUsage {
     pub five_hour: Option<UsageWindow>, pub seven_day: Option<UsageWindow>, pub observed_at_ms: u64,
+    /// snapshot time - observed_at_ms, and whether that exceeds 10 min; filled when the snapshot is built
+    #[serde(default)]
+    pub age_ms: u64,
+    #[serde(default)]
+    pub stale: bool,
 }
 
 pub struct State {

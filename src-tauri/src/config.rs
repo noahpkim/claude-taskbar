@@ -4,6 +4,10 @@ use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+pub enum MeterStyle { #[default] A, C, D }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Placement { #[default] Auto, Left, Right }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -20,13 +24,16 @@ pub struct Config {
     pub float_positions: std::collections::HashMap<String, (i32, i32)>,
     /// project name -> accessory name
     pub accessories: std::collections::HashMap<String, String>,
+    pub accessories_enabled: bool,
+    pub meter_style: MeterStyle,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Config { placement: Placement::Auto, monitor: None, float_positions: Default::default(),
             port: 47800, token: String::new(), first_run_done: false, sounds_permission: true, sounds_done: true,
-            toast_permission: true, toast_done: true, toast_usage: true, usage_warn_pct: 80, accessories: Default::default() }
+            toast_permission: true, toast_done: true, toast_usage: true, usage_warn_pct: 80, accessories: Default::default(),
+            accessories_enabled: false, meter_style: MeterStyle::A }
     }
 }
 
@@ -43,19 +50,25 @@ pub struct Settings {
     pub monitor: Option<String>,
     #[serde(default)]
     pub accessories: std::collections::HashMap<String, String>,
+    #[serde(default)]
+    pub accessories_enabled: bool,
+    #[serde(default)]
+    pub meter_style: MeterStyle,
 }
 
 impl Config {
     pub fn settings(&self, start_with_windows: bool) -> Settings {
         Settings { sounds_permission: self.sounds_permission, sounds_done: self.sounds_done, toast_permission: self.toast_permission,
             toast_done: self.toast_done, toast_usage: self.toast_usage, usage_warn_pct: self.usage_warn_pct.clamp(50, 95), start_with_windows,
-            placement: self.placement, monitor: self.monitor.clone(), accessories: self.accessories.clone() }
+            placement: self.placement, monitor: self.monitor.clone(), accessories: self.accessories.clone(),
+            accessories_enabled: self.accessories_enabled, meter_style: self.meter_style }
     }
     pub fn apply(&mut self, s: &Settings) {
         self.sounds_permission = s.sounds_permission; self.sounds_done = s.sounds_done;
         self.toast_permission = s.toast_permission; self.toast_done = s.toast_done; self.toast_usage = s.toast_usage;
         self.usage_warn_pct = s.usage_warn_pct.clamp(50, 95);
         self.placement = s.placement;
+        self.accessories_enabled = s.accessories_enabled; self.meter_style = s.meter_style;
         self.monitor = s.monitor.clone().filter(|id| !id.is_empty() && id.encode_utf16().count() < 32);
         // shortcut: bounded so a runaway page cannot grow config.json; 200 projects is plenty
         self.accessories = s.accessories.iter().take(200).map(|(k, v)| (k.chars().take(120).collect(), v.chars().take(40).collect())).collect();

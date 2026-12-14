@@ -977,7 +977,7 @@ mod tests {
     }
     fn usage(p5: f64, fetched: Option<u64>) -> UsageView {
         UsageView { status: UsageStatus::Ok, reason: None, fetched_at_ms: fetched,
-            five_hour: Some(UsageWindow { pct: p5 as u8, precise: p5, resets_at_ms: None }), seven_day: None, next_poll_at_ms: None, five_hour_full_at_ms: None }
+            five_hour: Some(UsageWindow { pct: p5 as u8, precise: p5, resets_at_ms: None }), seven_day: None, next_poll_at_ms: None, five_hour_full_at_ms: None, age_ms: None }
     }
     #[test] fn row_usage_sweat_hysteresis_and_freshness() {
         let mut st = State::default();

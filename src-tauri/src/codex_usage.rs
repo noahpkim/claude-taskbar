@@ -60,7 +60,7 @@ fn parse(line: &[u8]) -> Option<CodexUsage> {
     let timestamp = row["timestamp"].as_str()?;
     if !timestamp.is_ascii() { return None; }
     let observed_at_ms = crate::usage::parse_rfc3339_ms(timestamp)?;
-    Some(CodexUsage { five_hour, seven_day, observed_at_ms })
+    Some(CodexUsage { five_hour, seven_day, observed_at_ms, age_ms: 0, stale: false })
 }
 
 fn latest(mut file: File) -> io::Result<Option<CodexUsage>> {

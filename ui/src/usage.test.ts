@@ -7,7 +7,7 @@ import { statsHtml } from './statsView';
 
 const snap = fixture as unknown as Snapshot;
 const now = snap.usage.fetchedAtMs!;
-const codexUsage = { ...snap.usage, observedAtMs: now };
+const codexUsage = { ...snap.usage, observedAtMs: now, ageMs: 0, stale: false };
 
 describe('usage meter', () => {
   it('shows Codex only for observations in the last five hours', () => {
@@ -44,7 +44,7 @@ describe('usage meter', () => {
     expect(meter(at(now - 1000), now).soon).toBe('');
   });
   it('unavailable shows the retry countdown, or last-updated when unknown', () => {
-    const u: UsageView = { status: 'unavailable', reason: 'network', fiveHour: null, sevenDay: null, fetchedAtMs: now - 12 * 60_000, nextPollAtMs: now + 4 * 60_000, fiveHourFullAtMs: null };
+    const u: UsageView = { status: 'unavailable', reason: 'network', fiveHour: null, sevenDay: null, fetchedAtMs: now - 12 * 60_000, nextPollAtMs: now + 4 * 60_000, fiveHourFullAtMs: null, ageMs: null };
     expect(meter(u, now)).toMatchObject({ na: true, line2: 'retrying in 4 min', tip: "Couldn't reach Anthropic. Last updated 12 min ago." });
     expect(meter({ ...u, nextPollAtMs: null }, now).line2).toBe('last updated 12 min ago');
   });

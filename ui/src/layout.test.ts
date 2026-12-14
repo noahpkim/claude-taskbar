@@ -105,7 +105,7 @@ describe('shrink ladder', () => {
   const three = ['a', 'b', 'c'].map(id => sess(id, 'typing'));
   const at = (budgetPx: number) => buildLayout(withSessions(three, budgetPx));
   it('drops the Codex meter before dropping a Pip', () => {
-    const codexUsage = { ...snap.usage, observedAtMs: Date.now() };
+    const codexUsage = { ...snap.usage, observedAtMs: Date.now(), ageMs: 0, stale: false };
     const layout = (budgetPx: number) => {
       const s = { ...withSessions(three, budgetPx), codexUsage };
       return buildLayout(s);
