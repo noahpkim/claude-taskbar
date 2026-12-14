@@ -138,4 +138,4 @@ export function buildLayout(snap: Snapshot, prev: string[] = [], prevAcc?: Map<s
     }
   }
 }
-export const STATS_CARD = { width: 300, height: 304 };
+export const STATS_CARD = { width: 248, height: 188 }; // matches #card.stats; the window is sized to the card so it sits right above the widget
