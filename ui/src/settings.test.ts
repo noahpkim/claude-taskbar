@@ -3,7 +3,7 @@ import fixture from '../../src-tauri/tests/fixtures/snapshot.example.json';
 import type { Snapshot } from './contract';
 import { burnRow } from './cardView';
 import { ctxStage, heatStep } from './heat';
-import { assignAccessories, buildLayout } from './layout';
+import { ACCESSORIES, assignAccessories, buildLayout } from './layout';
 import { dockLayout, positionHtml } from './placement';
 import { activeReaction, waitLabel } from './reactions';
 import { accessoriesHtml, applyAccessory, applyChange, hooksHtml, settingsHtml } from './settingsView';
@@ -97,7 +97,7 @@ describe('accessory override', () => {
   it('wins over auto-assignment; auto picks avoid every overridden accessory', () => {
     const auto = assignAccessories(ss);
     const taken = auto.get('b')!; // override a to what b would get
-    const out = assignAccessories(ss, auto, { a: ['cap', 'headphones', 'glasses', 'bow', 'beanie', 'crown'][taken] });
+    const out = assignAccessories(ss, auto, { a: ACCESSORIES[taken] });
     expect(out.get('a')).toBe(taken);
     expect(out.get('b')).not.toBe(taken);
     expect(new Set(out.values()).size).toBe(3);

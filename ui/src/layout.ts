@@ -38,7 +38,7 @@ const PAD = 12, GAP = 16, SLOT_GAP = 10, MORE = 28, BADGE = 24, SLOT_PAD = 8, MI
 export const folds = (miniCount: number, foldMinis: boolean) => foldMinis && miniCount >= 2;
 
 // order from design/sprites/accessories.json (overlay files in sprites/acc/<name>-<state>.png)
-export const ACCESSORIES = ['cap', 'headphones', 'glasses', 'bow', 'beanie', 'crown'] as const;
+export const ACCESSORIES = ['cap', 'headphones', 'glasses', 'bow', 'beanie', 'crown', 'partyhat', 'propeller', 'chefhat', 'catears', 'flower', 'bandana'] as const;
 const preferredAccessory = (folder: string) => {
   let h = 5381;
   for (const ch of folder.toLowerCase()) h = (Math.imul(h, 33) + ch.codePointAt(0)!) >>> 0;
@@ -63,7 +63,7 @@ export function assignAccessories(sessions: SessionView[], prev: Map<string, num
     if (out.has(s.project)) continue;
     const taken = new Set([...out.values(), ...reserved]);
     let h = preferredAccessory(s.project);
-    for (let i = 0; i < ACCESSORIES.length && taken.has(h); i++) h = (h + 1) % ACCESSORIES.length; // more than 6 projects: share the preferred one
+    for (let i = 0; i < ACCESSORIES.length && taken.has(h); i++) h = (h + 1) % ACCESSORIES.length; // more projects than accessories: share the preferred one
     out.set(s.project, h);
   }
   return out;

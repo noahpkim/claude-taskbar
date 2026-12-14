@@ -61,8 +61,8 @@ export function accessoriesHtml(s: Settings, liveProjects: string[]): string {
   const chosen = s.accessories ?? {};
   const projects = [...new Set([...liveProjects, ...Object.keys(chosen)])];
   if (!projects.length) return '';
-  const row = (p: string) => `<div class="r acc" role="group" aria-label="Accessory for ${escA(p)}"><span class="pn" title="${escA(p)}">${escA(p)}</span><span class="grow"></span>`
-    + ACCESSORIES.map(a => `<button class="ab${chosen[p] === a ? ' on' : ''}" data-project="${escA(p)}" data-acc="${a}" aria-label="${a}" aria-pressed="${chosen[p] === a}" title="${a}"><i style="background-image:url(sprites/acc/icon-${a}.png)"></i></button>`).join('')
+  const row = (p: string) => `<div class="r acc" role="group" aria-label="Accessory for ${escA(p)}"><span class="pn" title="${escA(p)}">${escA(p)}</span><span class="grow"></span><span class="abs">`
+    + ACCESSORIES.map(a => `<button class="ab${chosen[p] === a ? ' on' : ''}" data-project="${escA(p)}" data-acc="${a}" aria-label="${a}" aria-pressed="${chosen[p] === a}" title="${a}"><i style="background-image:url(sprites/acc/icon-${a}.png)"></i></button>`).join('') + '</span>'
     + `<button class="ab auto${chosen[p] ? '' : ' on'}" data-project="${escA(p)}" data-acc="" aria-pressed="${!chosen[p]}">Auto</button></div>`;
   return `<section><h2>Pip accessories</h2><div class="card">${projects.map(row).join('')}</div></section>`;
 }

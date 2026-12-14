@@ -70,13 +70,13 @@ class Cv:
     def pix(s, pts, c, dx=0, dy=0):
         for x, y in pts: s.set(x + dx, y + dy, c)
 
-def render(main, fx, w, h):
-    """main layer gets a 1px outline; fx layer is drawn un-outlined on top."""
+def render(main, fx, w, h, skip=()):
+    """main layer gets a 1px outline; fx layer is drawn un-outlined on top. `skip`: cells that never get outline (accessories: face, arms)."""
     out = Cv(w, h)
     for (x, y), c in main.p.items(): out.set(x, y, c)
     for (x, y) in list(main.p):
         for nx, ny in ((x+1, y), (x-1, y), (x, y+1), (x, y-1)):
-            if (nx, ny) not in main.p: out.set(nx, ny, OUTL_LIT if (nx < x or ny < y) else OUTL)
+            if (nx, ny) not in main.p and (nx, ny) not in skip: out.set(nx, ny, OUTL_LIT if (nx < x or ny < y) else OUTL)
     for (x, y), c in main.p.items(): out.set(x, y, c)
     for (x, y), c in fx.p.items(): out.set(x, y, c)
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -102,7 +102,9 @@ ARM = {  # rows relative to top t; side L uses x=3,4 and R x=19,20; "out" shifts
 
 def pip(t=6, b=17, eyes="open", la="down", ra="down", legs="stand", tuft="full",
         dx=0, keyboard=None, extra_main=None, extra_fx=None, ground=21, mouth=None):
-    if CUR: return acc_main(CUR, t, dx)
+    if CUR:   # accessory overlay for this exact pose; effects (sparkle, "!", Zs, magnifier) are passed so they stay in front
+        fxm = Cv(24, 24); [fn(fxm) for fn in (extra_main, extra_fx) if fn]
+        return acc_main(CUR, t, dx, la=la, ra=ra, tuft=tuft, eyes=eyes, fx=set(fxm.p))
     m, f = Cv(24, 24), Cv(24, 24)
     for y in range(t, b + 1):   # dome top (2-step rounding), soft bottom corners
         x0, x1 = (7, 16) if y == t else (6, 17) if y in (t + 1, b) else (5, 18)
@@ -154,43 +156,152 @@ def speed(n):
     return lambda f: [f.rect(0, 12 + 2*i, 1 + (n + i) % 2, 12 + 2*i, GRAY) for i in range(3)]
 
 # ---------------- accessories (overlay layers, one per session/project) ----------------
-# Order matters: the app's project hash indexes into ACC. Shapes differ, colours are secondary (colour-blind safe).
-# Anchored to the body top row t (and dx), so every pose/frame has its own aligned overlay strip.
-# Nothing reaches x>=19 above row 7, so the amber "!" (x20-21, y0-5) and the waving arm are never covered.
-ACC = ["cap", "headphones", "glasses", "bow", "beanie", "crown"]
+# Order matters: the app's project hash indexes into ACC; new ones are only ever appended. Shapes differ, colours are secondary (colour-blind safe).
+# Each accessory is pixel art anchored to the body top row t, so every pose/frame tracks the head. Rules (checked by acc_audit.py):
+#  - nothing paints the face: body rows >= t+2 (eyes start at t+2 when looking up) get no accessory pixels or outline, except
+#    glasses (drawn around the eyes) and headphone cups (x4-5 / x18-19, outside the eye columns 6-17);
+#  - content stays >= t-2 so the outline fits in the done jump frame (t=3); only x12-13 may use t-3, the cowlick's own pixels, so hats cover it;
+#  - outline is never drawn over the raised arms; the bandana tails go behind the arms.
+ACC = ["cap", "headphones", "glasses", "bow", "beanie", "crown", "partyhat", "propeller", "chefhat", "catears", "flower", "bandana"]
 BLUE, BLUE_D, BLUE_H = H("#4A74D9"), H("#2E4A99"), H("#86A6F0")
 PHONE, PHONE_C, PHONE_H = H("#3C3C48"), H("#7A7A8C"), H("#B4B4C4")
+HP, HP_D, HP_H, HP_K = H("#8A97B3"), H("#5F6B86"), H("#B8C3DA"), H("#46506A")
 FRAME, GLINT = H("#2B1710"), H("#FFF4EC")
+SPEC, SPEC_G = H("#1C2B5A"), H("#9FD0E8")
 PINK, PINK_D, PINK_H = H("#E8508C"), H("#B02F66"), H("#F58BB5")
 TEAL, TEAL_D, TEAL_H = H("#2E9C94"), H("#1E6E68"), H("#55BDB3")
 SILVER, SILVER_D, GEM = H("#E4E8F0"), H("#A9B0C0"), H("#8E6FE6")
+VIO, VIO_D, VIO_H = H("#8E6FE6"), H("#6A4FC0"), H("#B39DF2")
+CYAN, CYAN_D, CYAN_H = H("#2BA3C6"), H("#1C7590"), H("#6CCBE3")   # never red: red is the usage tint
+WHITE, WHITE_S = H("#F7F7FA"), H("#C9CDD9")
+EAR, EAR_D = H("#D4D6DE"), H("#9EA2B0")
 PACK, PACK_D, PACK_H = H("#5E8F6A"), H("#3F6B4B"), H("#8DBF98")
-NOOUT = {"glasses"}  # thin dark frame is its own outline
+NOOUT = {"glasses"}         # the frame is its own outline
+BEHIND_ARMS = {"bandana"}   # tails hang behind a raised arm
+PAL = {"b": BLUE, "B": BLUE_D, "j": BLUE_H, "n": HP, "N": HP_D, "m": HP_H, "K": HP_K, "k": SPEC, "g": SPEC_G,
+       "p": PINK, "P": PINK_D, "q": PINK_H, "t": TEAL, "T": TEAL_D, "u": TEAL_H, "w": GLINT, "W": WHITE, "x": WHITE_S,
+       "s": SILVER, "S": SILVER_D, "G": GEM, "v": VIO, "V": VIO_D, "y": VIO_H, "c": CYAN, "C": CYAN_D, "h": CYAN_H, "e": EAR, "E": EAR_D}
+# art: (first row relative to t, rows[, x of column 0]); main rows start at x=4 unless given, mini rows at x=1
+ART = {
+ "cap": (-3, ["...........B......",
+              "......jjbbbbbB....",
+              "....jjjbbbbbbbBB..",
+              "BBBBbbbbbbbbbbbB..",
+              "BBB..............."], 2),
+ "headphones": (-1, ["...mmnnnnnnN....",
+                     "..m..........N..",
+                     "mn............NK",
+                     "mn............NK",
+                     "nN............KK"]),
+ "glasses": (1, ["..kkkk....kkkk..",
+                 ".k...gkkkk...gk.",
+                 ".k....k..k....k.",
+                 ".k....k..k....k.",
+                 ".k....k..k....k.",
+                 "..kkkk....kkkk.."]),
+ "bow": (-2, [".qp.qp",
+              ".ppPpp",
+              ".pP.pP"]),
+ "beanie": (-3, ["........ww......",
+                 "....uuttwwtT....",
+                 "...uutttttttT...",
+                 "..utttttttttTT..",
+                 ".wxwxwxwxwxwxw.."]),
+ "crown": (-3, ["........ss......",
+                "....s...ss...s..",
+                "....ssssssssss..",
+                "....SSSSGGSSSS.."]),
+ "partyhat": (-3, ["........ww......",
+                   "........yV......",
+                   ".......yqvV.....",
+                   ".......yvqV.....",
+                   "......yqvvqV...."]),
+ "propeller": (-3, ["........KK......",
+                    "....WWWWKKxxxx..",
+                    "....qpppbbbB....",
+                    "...qppppbbbbB..."]),
+ "chefhat": (-3, ["........WW......",
+                  "...WWW.WWWW.Wx..",
+                  "..WWWWxWWWWxWx..",
+                  "...SSSSSSSSSS..."]),
+ "catears": (-2, ["...e........e...",
+                  "...ee......ee...",
+                  "..eqeE....eeqE.."]),
+ "flower": (-2, ["...........j.j..",
+                 "..........jjwjb.",
+                 "...........b.B.."]),
+ "bandana": (0, ["...hccWccccWcC..",
+                 "cCcccWccccWcCC..",
+                 "c..............."]),
+}
+ART_MINI = {
+ "cap": (-1, ["...jbbbbB...",
+              "BBjbbbbbbB.."]),
+ "headphones": (-1, ["...mnnnnN...",
+                     "..m......N..",
+                     ".mn......NK.",
+                     ".nN......KK."]),
+ "glasses": (1, ["....j..j....",
+                 "...j.jj.j...",
+                 "...j.jj.j...",
+                 "....j..j...."]),
+ "bow": (-2, [".qp.qp",
+              ".ppPpp",
+              ".pP.pP"]),
+ "beanie": (-2, [".....ww.....",
+                 "....uttT....",
+                 "...uttttT...",
+                 "..wxwxwxwx.."]),
+ "crown": (-2, ["...s.ss.s...",
+                "...ssGGsS..."]),
+ "partyhat": (-2, [".....ww.....",
+                   ".....yV.....",
+                   "....yqvV....",
+                   "...yvvqvV..."]),
+ "propeller": (-2, ["...WWKKxx...",
+                    "....qpbB....",
+                    "...qppbbB..."]),
+ "chefhat": (-2, ["...WW.WWx...",
+                  "..WWWWWWWx..",
+                  "...SSSSSS..."]),
+ "catears": (-2, ["..e......e..",
+                  "..eq....qE.."]),
+ "flower": (-2, ["........j...",
+                 ".......jwb..",
+                 "........B..."]),
+ "bandana": (0, ["...hcWccC...",
+                 ".CccccWcCC.."]),
+}
+GLASSES_MINI_HAPPY = (1, ["...jjj.jjj..."])   # happy ^ / closed eyes fill the lens rows: just the top rims and the bridge
 
-def acc_main(name, t, dx=0):
+def _art(c, x0, top, rows):
+    for j, row in enumerate(rows):
+        for i, ch in enumerate(row):
+            if ch != ".": c.set(x0 + i, top + j, PAL[ch])
+
+def _arm_cells(t, la, ra, dx):
+    cells = set()
+    for side, pose in (("L", la), ("R", ra)):
+        spec = ARM.get(pose.replace("out", "")) if pose else None
+        if not spec: continue
+        y0, y1 = spec(t)
+        x0 = (3 if side == "L" else 19) + (-1 if side == "L" else 1) * (1 if pose.endswith("out") else 0)
+        cells |= {(x + dx, y) for x in (x0, x0 + 1) for y in range(y0, y1 + 1)}
+    return cells
+
+def acc_main(name, t, dx=0, la="down", ra="down", tuft="full", eyes="open", fx=()):
     c = Cv(24, 24)
     def R(x0, x1, y0, y1, col): c.rect(x0+dx, y0, x1+dx, y1, col)
     def P(pts, col): c.pix(pts, col, dx)
-    if name == "cap":
-        R(8, 15, t-2, t-2, BLUE); R(6, 17, t-1, t, BLUE); R(8, 11, t-1, t-1, BLUE_H); R(2, 5, t, t, BLUE_D); R(2, 4, t+1, t+1, BLUE_D); P([(15, t-2), (16, t-1), (17, t-1), (17, t)], BLUE_D)
-    elif name == "headphones":
-        R(7, 16, t-2, t-2, PHONE); P([(6, t-1), (17, t-1), (5, t), (18, t), (5, t+1), (18, t+1)], PHONE)
-        R(5, 6, t+2, t+5, PHONE_C); R(17, 18, t+2, t+5, PHONE_C); P([(6, t+3), (17, t+3)], PHONE_H); R(5, 5, t+3, t+5, PHONE); R(18, 18, t+3, t+5, PHONE); P([(9, t-2), (10, t-2)], PHONE_C)
-    elif name == "glasses":
-        for x0 in (6, 13):
-            R(x0, x0+4, t+1, t+1, FRAME); R(x0, x0+4, t+6, t+6, FRAME)
-            R(x0, x0, t+2, t+5, FRAME); R(x0+4, x0+4, t+2, t+5, FRAME)
-        R(11, 12, t+3, t+3, FRAME); P([(5, t+3), (18, t+3), (7, t+2), (14, t+2)], FRAME)
-        P([(7, t+2), (14, t+2)], GLINT)
-    elif name == "bow":
-        R(4, 5, t-1, t+1, PINK); R(8, 9, t-1, t+1, PINK); R(6, 7, t, t, PINK_D); P([(5, t), (8, t)], PINK); P([(4, t-1), (8, t-1)], PINK_H); P([(4, t+1), (5, t+1), (8, t+1), (9, t+1)], PINK_D)
-    elif name == "beanie":
-        R(11, 12, t-4, t-3, GLINT); R(7, 16, t-2, t-2, TEAL); R(6, 17, t-1, t-1, TEAL); R(5, 18, t, t+1, GLINT)
-        P([(6, t+1), (8, t+1), (10, t+1), (12, t+1), (14, t+1), (16, t+1)], SILVER_D); R(15, 16, t-2, t-2, TEAL_D); R(16, 17, t-1, t-1, TEAL_D); P([(8, t-2), (9, t-2)], TEAL_H)
-    elif name == "crown":
-        P([(7, t-3), (11, t-3), (12, t-3), (16, t-3)], SILVER); R(7, 16, t-2, t-1, SILVER); R(7, 16, t-1, t-1, SILVER_D)
-        P([(11, t-1), (12, t-1)], GEM); P([(11, t-1)], H("#B9A4F5")); P([(15, t-2), (16, t-1)], SILVER_D)
-    elif name == "pant":  # open mouth + tongue, usage >= 97%
+    if name in ART:
+        top, rows, *x0 = ART[name]; _art(c, (x0[0] if x0 else 4) + dx, t + top, rows)
+        arms = _arm_cells(t, la, ra, dx)
+        if name in BEHIND_ARMS: [c.p.pop(p, None) for p in arms]
+        [c.p.pop(p, None) for p in fx]
+        if name in NOOUT: return _flat(c, 24, 24)
+        face = {(x + dx, y) for x in range(5, 19) for y in range(t + 2, 24)}
+        return render(c, Cv(24, 24), 24, 24, skip=face | arms | set(fx))
+    if name == "pant":  # open mouth + tongue, usage >= 97%
         R(10, 13, t+7, t+7, FRAME); R(11, 12, t+8, t+8, PINK)
     elif name == "pack1":   # small satchel on the left hip: rounded body, flap, strap up the left edge
         R(1, 4, t+6, t+11, PACK); [c.p.pop((x+dx, y), None) for x, y in ((1, t+6), (4, t+6), (1, t+11), (4, t+11))]
@@ -204,53 +315,50 @@ def acc_main(name, t, dx=0):
         R(1, 3, t+3, t+3, PACK); P([(2, t+2)], PACK)
         R(0, 4, t+4, t+5, PACK_D); P([(2, t+5)], PACK_H); R(1, 3, t+8, t+10, PACK_H); P([(1, t+8), (3, t+8), (2, t+10)], PACK_D)
         R(5, 6, t, t+7, PACK_D); P([(5, t+1), (5, t+3), (5, t+5)], PACK_H); P([(0, t+2), (4, t+2), (3, t+1)], GLINT)
-    return render(c, Cv(24, 24), 24, 24) if name not in NOOUT else _flat(c, 24, 24)
+    return render(c, Cv(24, 24), 24, 24)
 
-def acc_mini(name, t):
+def acc_mini(name, t, arm=(), eyes="open", fx=()):
     c = Cv(14, 14)
     R = lambda x0, x1, y0, y1, col: c.rect(x0, y0, x1, y1, col); P = c.pix
-    if name == "cap":
-        R(4, 9, t-1, t-1, BLUE); R(3, 10, t, t, BLUE); R(1, 2, t, t, BLUE_D)
-    elif name == "headphones":
-        R(4, 9, t-1, t-1, PHONE); P([(3, t), (3, t+1), (10, t), (10, t+1)], PHONE); R(3, 3, t+2, t+3, PHONE_C); R(10, 10, t+2, t+3, PHONE_C)
-    elif name == "glasses":  # one open rectangle: cream top/bottom bars and end posts, eyes stay visible between
-        R(4, 9, t+1, t+1, GLINT); R(4, 9, t+4, t+4, GLINT); R(4, 4, t+2, t+3, GLINT); R(9, 9, t+2, t+3, GLINT)
-    elif name == "bow":
-        P([(3, t-1), (5, t-1), (3, t), (5, t), (3, t+1), (5, t+1)], PINK); P([(4, t)], PINK_D)
-    elif name == "beanie":
-        R(6, 7, t-3, t-3, GLINT); R(5, 8, t-2, t-2, TEAL); R(4, 9, t-1, t-1, TEAL); R(3, 10, t, t, GLINT)
-    elif name == "crown":
-        P([(4, t-2), (6, t-2), (7, t-2), (9, t-2)], SILVER); R(4, 9, t-1, t-1, SILVER)
-    elif name == "pant": pass
+    if name in ART_MINI:
+        top, rows = GLASSES_MINI_HAPPY if (name == "glasses" and eyes in ("happy", "closed")) else ART_MINI[name]
+        _art(c, 1, t + top, rows)
+        arms = set(arm)
+        if name in BEHIND_ARMS: [c.p.pop(p, None) for p in arms]
+        [c.p.pop(p, None) for p in fx]
+        if name in NOOUT: return _flat(c, 14, 14)
+        face = {(x, y) for x in range(3, 11) for y in range(t + 2, 14)}
+        return render(c, Cv(14, 14), 14, 14, skip=face | arms | set(fx))
+    if name == "pant": pass
     elif name == "pack1": R(1, 2, t+3, t+4, PACK)
     elif name == "pack2": R(1, 2, t+2, t+5, PACK); R(1, 2, t+2, t+2, PACK_D); P([(3, t+1)], PACK_D)
     elif name == "pack3": R(0, 2, t+1, t+5, PACK); R(0, 2, t+1, t+2, PACK_D); P([(3, t+1), (3, t+2)], PACK_D); P([(0, t), (2, t)], GLINT)
-    return render(c, Cv(14, 14), 14, 14) if name not in NOOUT else _flat(c, 14, 14)
+    return render(c, Cv(14, 14), 14, 14)
 
 def _flat(c, w, h):
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     for (x, y), col in c.p.items(): img.putpixel((x, y), col)
     return img
 
-# 12x12 icons for the hover-card row (replace the colour dot): b main, d dark, w light, k frame, p pink, t teal, s silver, g gem, c cup
+# 12x12 icons for the hover card / picker (PAL letters), drawn with the same 1 px outline
 ICONS = {
- "cap": ["............", "............", "....bbbb....", "..bbbbbbbb..", ".bbbbbbbbbb.", "dddddddbbbb.", "............", "............", "............", "............", "............", "............"],
- "headphones": ["............", "...kkkkkk...", "..k......k..", ".k........k.", ".k........k.", "cc........cc", "cc........cc", "cc........cc", "cc........cc", "............", "............", "............"],
- "glasses": ["............", "............", "............", ".kkkk..kkkk.", ".k..kkkk..k.", ".k..k..k..k.", ".kkkk..kkkk.", "............", "............", "............", "............", "............"],
- "bow": ["............", "............", "..pp....pp..", ".pppp..pppp.", ".ppppddpppp.", ".pppp..pppp.", "..pp....pp..", "............", "............", "............", "............", "............"],
- "beanie": ["............", ".....ww.....", ".....ww.....", "...tttttt...", "..tttttttt..", ".tttttttttt.", ".wwwwwwwwww.", ".wdwdwdwdww.", "............", "............", "............", "............"],
- "crown": ["............", "............", ".s...ss...s.", ".ss.ssss.ss.", ".ssssssssss.", ".sssggggsss.", ".ssssssssss.", "............", "............", "............", "............", "............"],
+ "cap":        ["............", "............", ".....jbbB...", "...jjbbbbB..", "...bbbbbbBB.", ".BBBBbbbbbB.", "............", "............", "............", "............", "............", "............"],
+ "headphones":  ["............", "...mnnnnN...", "..m......N..", ".m........N.", ".mn......NK.", ".mn......NK.", ".mn......NK.", ".nN......KK.", "............", "............", "............", "............"],
+ "glasses":     ["............", "............", "............", "............", "..bb....bb..", ".b.wbbbb.wb.", ".b..b..b..b.", "..bb....bb..", "............", "............", "............", "............"],
+ "bow":        ["............", "............", "..qp....qp..", ".qppp..pppp.", ".ppppPPpppp.", ".pppP..ppPP.", "..PP....PP..", "............", "............", "............", "............", "............"],
+ "beanie":     ["............", ".....ww.....", ".....ww.....", "...uutttT...", "..utttttTT..", ".utttttttTT.", ".wxwxwxwxwx.", ".xwxwxwxwxw.", "............", "............", "............", "............"],
+ "crown":      ["............", "............", ".s...ss...s.", ".ss.ssss.ss.", ".ssssssssss.", ".SSSGGGGSSS.", ".SSSSSSSSSS.", "............", "............", "............", "............", "............"],
+ "partyhat":   ["............", ".....ww.....", ".....ww.....", ".....yv.....", "....yqvV....", "....yvqV....", "...yvvvqV...", "...yqvvvV...", "..yvvqvvvV..", "..VVVVVVVV..", "............", "............"],
+ "propeller":  ["............", ".....KK.....", ".WWWWKKxxxx.", ".....KK.....", "...qppbbP...", "..qpppbbbP..", ".qppppbbbbP.", ".qppppbbbbP.", "............", "............", "............", "............"],
+ "chefhat":    ["............", "....WWW.....", "..WWWWWWW...", ".WWWWWWWWWx.", ".WWWWxWWWWx.", "..WWWWWWWx..", "..xxxxxxxS..", "..xxxxxxxS..", "............", "............", "............", "............"],
+ "catears":    ["............", "............", ".e........e.", ".ee......eE.", ".eqe....eqE.", ".eqqe..eqqE.", ".eeeeeeeeEE.", "............", "............", "............", "............", "............"],
+ "flower":     ["............", ".....jj.....", "....jjjj....", "..j.jjjj.j..", ".jjj.ww.jjb.", ".jjj.ww.jbb.", "..j.jbbb.b..", "....jbbb....", ".....bb.....", "............", "............", "............"],
+ "bandana":     ["............", "............", "............", "....hcWccC..", "...hccccWcC.", "..ccWcccccC.", ".cCcccWccCC.", ".c.c........", "............", "............", "............", "............"],
 }
-ICOL = {"b": BLUE, "d": BLUE_D, "w": GLINT, "k": PHONE, "c": PHONE_C, "p": PINK, "t": TEAL, "s": SILVER, "g": GEM}
 def icon(name):
     c = Cv(12, 12)
-    ICOL = dict(globals()["ICOL"])  # icons sit on a card, so frames use lighter tones than the sprite overlays
-    if name == "glasses": ICOL["k"] = GLINT
-    if name == "headphones": ICOL["k"], ICOL["c"] = PHONE_C, PHONE_H
-    for y, row in enumerate(ICONS[name]):
-        for x, ch in enumerate(row):
-            if ch != ".": c.set(x, y, {"d": PINK_D if name == "bow" else ICOL["d"]}.get(ch, ICOL[ch]))
-    return render(c, Cv(12, 12), 12, 12)
+    _art(c, 0, 0, ICONS[name])
+    return _flat(c, 12, 12) if name in NOOUT else render(c, Cv(12, 12), 12, 12)   # glasses: flat mid-blue rims (an outline would fill the lenses)
 
 def build_S():
     S = {}  # state -> (fps, [frames])
@@ -284,7 +392,9 @@ def _drop(i):
 OV = {"overlay-sweat": (3, [_drop(i) for i in range(4)])}   # main Pips only: minis never sweat
 # ---- mini (14x14, 8x7 body, 2 frames) ----
 def mini(t=4, eyes="open", leg=True, arm=None, extra=None, fxl=None):
-    if CUR: return acc_mini(CUR, t)
+    if CUR:
+        fxm = Cv(14, 14); [fn(fxm) for fn in (extra, fxl) if fn]
+        return acc_mini(CUR, t, arm=arm or [], eyes=eyes, fx=set(fxm.p))
     m, f = Cv(14, 14), Cv(14, 14)
     for y in range(t, t + 7):
         x0, x1 = (4, 9) if y in (t, t + 6) else (3, 10)
@@ -319,25 +429,27 @@ def strip(frames):
     for i, fr in enumerate(frames): s.paste(fr, (i*w, 0))
     return s
 
-meta = {}
-for name, (fps, fr) in S.items():
-    strip(fr).save(os.path.join(OUT, f"{name}.png")); meta[name] = dict(size=[24, 24], frames=len(fr), fps=fps)
-for name, (fps, fr) in OV.items():
-    strip(fr).save(os.path.join(OUT, f"{name}.png")); meta[name] = dict(size=list(fr[0].size), frames=len(fr), fps=fps)
-for name, (fps, fr) in M.items():
-    strip(fr).save(os.path.join(OUT, f"mini-{name}.png")); meta["mini-" + name] = dict(size=[14, 14], frames=len(fr), fps=fps)
-json.dump(meta, open(os.path.join(OUT, "states.json"), "w"), indent=1)
-
-# sheet + preview (6x, dark and light taskbar colours)
-rows = [(n, strip(f)) for n, (_, f) in list(S.items()) + list(OV.items()) + [("mini-" + k, v) for k, v in M.items()]]
-W = max(r.width for _, r in rows); Hs = sum(r.height + 2 for _, r in rows)
-sheet = Image.new("RGBA", (W, Hs), (0, 0, 0, 0)); y = 0
-for _, r in rows: sheet.paste(r, (0, y)); y += r.height + 2
-sheet.save(os.path.join(OUT, "sheet.png"))
-for bg, tag in (("#232225", "dark"), ("#F3F3F3", "light")):
-    sc = 6; c = Image.new("RGBA", (W*sc, Hs*sc), H(bg)); c.alpha_composite(sheet.resize((W*sc, Hs*sc), Image.NEAREST))
-    c.convert("RGB").save(os.path.join(OUT, f"preview-{tag}.png"))
-print(json.dumps(meta))
+ACC_ONLY = "--acc" in sys.argv   # --acc: rewrite only acc/ + accessories.json + accessory sheets (leaves base, codex/, ctx/ untouched)
+if not ACC_ONLY:
+  meta = {}
+  for name, (fps, fr) in S.items():
+      strip(fr).save(os.path.join(OUT, f"{name}.png")); meta[name] = dict(size=[24, 24], frames=len(fr), fps=fps)
+  for name, (fps, fr) in OV.items():
+      strip(fr).save(os.path.join(OUT, f"{name}.png")); meta[name] = dict(size=list(fr[0].size), frames=len(fr), fps=fps)
+  for name, (fps, fr) in M.items():
+      strip(fr).save(os.path.join(OUT, f"mini-{name}.png")); meta["mini-" + name] = dict(size=[14, 14], frames=len(fr), fps=fps)
+  json.dump(meta, open(os.path.join(OUT, "states.json"), "w"), indent=1)
+  
+  # sheet + preview (6x, dark and light taskbar colours)
+  rows = [(n, strip(f)) for n, (_, f) in list(S.items()) + list(OV.items()) + [("mini-" + k, v) for k, v in M.items()]]
+  W = max(r.width for _, r in rows); Hs = sum(r.height + 2 for _, r in rows)
+  sheet = Image.new("RGBA", (W, Hs), (0, 0, 0, 0)); y = 0
+  for _, r in rows: sheet.paste(r, (0, y)); y += r.height + 2
+  sheet.save(os.path.join(OUT, "sheet.png"))
+  for bg, tag in (("#232225", "dark"), ("#F3F3F3", "light")):
+      sc = 6; c = Image.new("RGBA", (W*sc, Hs*sc), H(bg)); c.alpha_composite(sheet.resize((W*sc, Hs*sc), Image.NEAREST))
+      c.convert("RGB").save(os.path.join(OUT, f"preview-{tag}.png"))
+  print(json.dumps(meta))
 
 # ---- accessory overlays ----
 AOUT = os.path.join(OUT, "acc"); os.makedirs(AOUT, exist_ok=True)
@@ -379,6 +491,7 @@ def contact(bg, path, sc=4):
     img.resize((W * sc, Hh * sc), Image.NEAREST).convert("RGB").save(path)
 contact(H("#232225"), os.path.join(OUT, "..", "accessories-dark.png"))
 contact(H("#F3F3F3"), os.path.join(OUT, "..", "accessories-light.png"))
+if ACC_ONLY: sys.exit(0)
 
 # ---- context backpack overlays (stage 1: 40-70%, 2: 70-90%, 3: 90%+) and the burn flame ----
 COUT = os.path.join(OUT, "ctx"); os.makedirs(COUT, exist_ok=True)

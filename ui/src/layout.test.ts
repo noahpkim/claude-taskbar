@@ -45,7 +45,7 @@ describe('accessories', () => {
     const prev = assignAccessories(ss.slice(0, 3));
     expect(assignAccessories(ss, prev).get('proj0')).toBe(prev.get('proj0')); // stable while live
     expect(assignAccessories(ss.slice(1), prev).has('proj0')).toBe(false); // freed once it ends
-    expect(ACCESSORIES).toHaveLength(6);
+    expect(ACCESSORIES).toHaveLength(12);
   });
   it('every slot carries its project accessory; the empty placeholder has no session', () => {
     const l = buildLayout(withSessions(ss.slice(0, 3)));

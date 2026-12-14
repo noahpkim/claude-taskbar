@@ -71,7 +71,7 @@ export function mainSprite(s: Slot, acc: number | null, o: { dpr: number; heat: 
   const flameOn = !amber && !robot && s.hot && o.usagePct >= 90;
   const packN = robot ? s.bat : s.ctx >= 2 ? s.ctx : 0; // Pip: stages 2-3 are the 70%+ ones
   const pack = !amber && !flameOn && packN && st !== 'stale' ? sprite(st, 24, dpr, 'ov', `${robot ? 'codex/ctx' : 'ctx'}/pack${packN}-${st}`) : '';
-  const hat = !amber && !flameOn && !pack && acc != null ? accessory(acc, st, 24, dpr) : '';
+  const hat = !robot && !amber && !flameOn && !pack && acc != null ? accessory(acc, st, 24, dpr) : '';
   const sign = s.unseen ? sprite(`sign-${st}`, 24, dpr, 'ov', `seen/sign-${st}`) : '';
   const sweat = !robot && (heat >= 2 || s.sweat) ? sprite('overlay-sweat', 24, dpr, 'ov') : '';
   const pant = !robot && heat === 3 && PANT_STATES.has(st) ? sprite(st, 24, dpr, 'ov', `pant/pant-${st}`) : '';

@@ -33,6 +33,7 @@ button:disabled { opacity: .5; cursor: default; }
 #msg { color: var(--crit); font-size: 12px; min-height: 15px; }
 /* accessory picker */
 .r.acc { gap: 4px; min-height: 40px; }
+.abs { display: grid; grid-template-columns: repeat(6, 28px); gap: 4px; }
 .pn { width: 82px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ab { width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border: 2px solid transparent; background: none; border-radius: var(--r-1); }
 .ab i { width: 24px; height: 24px; background-size: 24px 24px; image-rendering: pixelated; }

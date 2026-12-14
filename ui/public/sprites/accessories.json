@@ -5,7 +5,13 @@
   "glasses",
   "bow",
   "beanie",
-  "crown"
+  "crown",
+  "partyhat",
+  "propeller",
+  "chefhat",
+  "catears",
+  "flower",
+  "bandana"
  ],
  "icons": {
   "cap": "acc/icon-cap.png",
@@ -13,7 +19,13 @@
   "glasses": "acc/icon-glasses.png",
   "bow": "acc/icon-bow.png",
   "beanie": "acc/icon-beanie.png",
-  "crown": "acc/icon-crown.png"
+  "crown": "acc/icon-crown.png",
+  "partyhat": "acc/icon-partyhat.png",
+  "propeller": "acc/icon-propeller.png",
+  "chefhat": "acc/icon-chefhat.png",
+  "catears": "acc/icon-catears.png",
+  "flower": "acc/icon-flower.png",
+  "bandana": "acc/icon-bandana.png"
  },
  "icon_size": [
   12,
