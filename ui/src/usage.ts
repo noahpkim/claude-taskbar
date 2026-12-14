@@ -50,7 +50,14 @@ export function codexTip(u: CodexUsage, now: number) {
   ].join('\n');
 }
 
+/** A window whose reset time has passed is back to 0% with no countdown until a fresh sample arrives. */
+export const live = (w: UsageWindow | null, now: number): UsageWindow | null =>
+  w && w.resetsAtMs != null && w.resetsAtMs <= now ? { pct: 0, precise: 0, resetsAtMs: null } : w;
+const liveUsage = (u: UsageView, now: number): UsageView =>
+  ({ ...u, fiveHour: live(u.fiveHour, now), sevenDay: live(u.sevenDay, now), fiveHourFullAtMs: u.fiveHour && live(u.fiveHour, now) !== u.fiveHour ? null : u.fiveHourFullAtMs });
+
 export function meter(u: UsageView, now: number): Meter {
+  u = liveUsage(u, now);
   const w = u.fiveHour;
   if (u.status === 'unavailable' || !w) {
     const ago = u.fetchedAtMs ? `Last updated ${mins(now - u.fetchedAtMs)} min ago.` : '';
@@ -84,15 +91,16 @@ export interface MeterModel {
 export const chipTime = fmtDuration;
 
 export function meterWindows(snap: Snapshot, now: number) {
-  const claude = snap.usage.status === 'unavailable' ? null : snap.usage.fiveHour;
-  const codex = recentCodex(snap, now);
+  const claude = snap.usage.status === 'unavailable' ? null : live(snap.usage.fiveHour, now);
+  const rc = recentCodex(snap, now);
+  const codex = rc && { ...rc, fiveHour: live(rc.fiveHour, now), sevenDay: live(rc.sevenDay, now) };
   const cx = codex?.fiveHour ?? null;
   const driver = cx && (!claude || cx.pct > claude.pct) ? cx : claude;
   return { claude, codex, driver, reset: driver && driver.pct >= 70 ? driver.resetsAtMs : null };
 }
 
 export function meterModel(snap: Snapshot, now: number): MeterModel {
-  const u = snap.usage, m = meter(u, now);
+  const u = liveUsage(snap.usage, now), m = meter(u, now);
   const { claude, codex: cx, driver, reset } = meterWindows(snap, now);
   const lanes: Lane[] = [{ kind: 'claude', pct: claude?.pct ?? null, seven: m.na ? null : u.sevenDay?.pct ?? null, level: claude ? level(claude.pct) : '', stale: m.stale }];
   const cxStale = !!cx && codexStale(cx, now);

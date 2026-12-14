@@ -368,7 +368,7 @@ fn reset_due(alert: UsageAlert, sample: Option<UsageWindow>, now: u64) -> bool {
 fn usage_alerts(st: &mut State, source: Source, sample: Option<UsageWindow>, now: u64, fx: &mut Vec<Effect>) {
     let (alert, provider) = match source {
         Source::Claude => (&mut st.usage_alert, "Claude"),
-        Source::Codex => (&mut st.codex_alert, "GPT"),
+        Source::Codex => (&mut st.codex_alert, "Codex"),
     };
     let mk = |kind, title: &str, body: String| Effect::Notify(Notify { kind, session_id: String::new(), title: title.into(), body,
         turn_ms: 0, subagent: false, toast: true, sounds: true, hwnd: None });
@@ -435,8 +435,7 @@ fn gate(p: &Prefs, fx: Vec<Effect>) -> Vec<Effect> {
             let (toast, sounds) = match n.kind {
                 NotifyKind::Permission | NotifyKind::NeedsInput => (p.toast_permission, p.sounds_permission),
                 NotifyKind::Done => (p.toast_done, p.sounds_done),
-                NotifyKind::UsageWarn => (p.toast_usage, p.sounds_permission),
-                NotifyKind::UsageReset => (p.toast_usage, p.sounds_done),
+                NotifyKind::UsageWarn | NotifyKind::UsageReset => (p.toast_usage, p.toast_usage),
             };
             (toast || sounds).then(|| { n.toast = toast; n.sounds = sounds; Effect::Notify(n) })
         }
@@ -555,8 +554,13 @@ pub fn snapshot(state: &State, now_ms: u64, env: &SnapshotEnv) -> Snapshot {
     apply_burn(&mut sessions, &state.sessions);
     let mut usage = state.usage.clone();
     usage.age_ms = usage.fetched_at_ms.map(|t| now_ms.saturating_sub(t));
+    if usage.five_hour.as_mut().is_some_and(|w| w.expire(now_ms)) { usage.five_hour_full_at_ms = None; }
+    if let Some(w) = usage.seven_day.as_mut() { w.expire(now_ms); }
     Snapshot { v: 1, seq: 0, sessions,
-        codex_usage: state.codex_usage.map(|u| u.at(now_ms)),
+        codex_usage: state.codex_usage.map(|mut u| {
+            for w in [&mut u.five_hour, &mut u.seven_day].into_iter().flatten() { w.expire(now_ms); }
+            u.at(now_ms)
+        }),
         usage, sweat: state.sweat, sounds: state.prefs.sounds_permission || state.prefs.sounds_done, theme: env.theme,
         visible: env.visible, budget_px: env.budget_px, dpr: env.dpr, dock: env.dock }
 }
@@ -1168,15 +1172,14 @@ mod tests {
         assert_eq!(notices.len(), 1);
         let n = notices[0];
         assert_eq!((n.kind, n.title.as_str(), n.body.as_str(), n.toast),
-            (NotifyKind::UsageReset, "GPT 5-hour limit reset", "You're back to 0%.", true));
+            (NotifyKind::UsageReset, "Codex 5-hour limit reset", "You're back to 0%.", true));
         assert!(notifies(&reduce(&mut st, codex(100, 30), 31)).is_empty());
         assert!(notifies(&reduce(&mut st, codex(0, 40), 32)).is_empty());
         assert!(notifies(&tick_at(&mut st, 40, &[])).is_empty());
         st.prefs.toast_usage = false;
         reduce(&mut st, codex(95, 50), 41);
         let fx = reduce(&mut st, codex(0, 60), 49);
-        assert_eq!(notifies(&fx).iter().map(|n| (n.kind, n.toast, n.sounds)).collect::<Vec<_>>(),
-            [(NotifyKind::UsageReset, false, true)]);
+        assert!(notifies(&fx).is_empty());
         reduce(&mut st, codex(95, 50), 49);
         assert!(notifies(&tick_at(&mut st, 50, &[])).is_empty());
     }
@@ -1200,14 +1203,36 @@ mod tests {
         plain(&mut st, "UserPromptSubmit", 100);
         let n = notifies(&plain(&mut st, "Stop", 20_000)).into_iter().map(|n| (n.toast, n.sounds)).collect::<Vec<_>>();
         assert_eq!(n, [(true, false)]);
-        // usage: toast flag, with the chime following the permission/done sound flags
-        let mut st = State { prefs: Prefs { toast_usage: false, ..Prefs::default() }, ..State::default() };
-        let v = UsageView { five_hour: Some(UsageWindow { pct: 85, precise: 85.0, resets_at_ms: Some(3_600_000) }), ..usage(85.0, Some(1)) };
-        let fx = reduce(&mut st, Input::UsageChanged(v), 1);
-        assert_eq!(notifies(&fx).iter().map(|n| (n.kind, n.toast, n.sounds)).collect::<Vec<_>>(), [(NotifyKind::UsageWarn, false, true)]);
-        assert_eq!(snapshot(&st, 1, &SnapshotEnv::default()).sounds, true);
-        reduce(&mut st, Input::Prefs(Prefs { sounds_permission: false, sounds_done: false, ..Prefs::default() }), 2);
-        assert!(!snapshot(&st, 2, &SnapshotEnv::default()).sounds);
+    }
+    #[test] fn usage_toast_alone_controls_warning_and_reset_chimes() {
+        for enabled in [false, true] {
+            let prefs = Prefs { toast_usage: enabled, sounds_permission: !enabled, sounds_done: !enabled, ..Prefs::default() };
+            let mut st = State { prefs, ..State::default() };
+            let mut v = usage(85.0, Some(1));
+            v.five_hour.as_mut().unwrap().resets_at_ms = Some(100);
+            let mut fx = reduce(&mut st, Input::UsageChanged(v), 1);
+            assert_eq!(snapshot(&st, 1, &SnapshotEnv::default()).sounds, !enabled);
+            fx.extend(tick_at(&mut st, 100, &[]));
+            let notices = notifies(&fx);
+            if enabled {
+                assert_eq!(notices.iter().map(|n| n.kind).collect::<Vec<_>>(), [NotifyKind::UsageWarn, NotifyKind::UsageReset]);
+                assert!(notices.iter().all(|n| n.toast && n.sounds));
+            } else {
+                assert!(notices.is_empty());
+            }
+        }
+    }
+    #[test] fn snapshot_treats_an_expired_window_as_reset_for_both_providers() {
+        let win = |pct: u8, end| Some(UsageWindow { pct, precise: pct as f64, resets_at_ms: Some(end) });
+        let mut st = State::default();
+        st.usage = UsageView { five_hour: win(94, 100), seven_day: win(50, 900), five_hour_full_at_ms: Some(500), ..usage(94.0, Some(1)) };
+        st.codex_usage = Some(CodexUsage { five_hour: win(32, 1_000), seven_day: None, observed_at_ms: 1, age_ms: 0, stale: false });
+        let s = snapshot(&st, 200, &SnapshotEnv::default());
+        assert_eq!(s.usage.five_hour, Some(UsageWindow { pct: 0, precise: 0.0, resets_at_ms: None }));
+        assert_eq!((s.usage.seven_day.unwrap().pct, s.usage.five_hour_full_at_ms), (50, None));
+        assert_eq!(s.codex_usage.unwrap().five_hour.unwrap().pct, 32);
+        let s = snapshot(&st, 1_000, &SnapshotEnv::default());
+        assert_eq!(s.codex_usage.unwrap().five_hour, Some(UsageWindow { pct: 0, precise: 0.0, resets_at_ms: None }));
     }
     #[test] fn usage_warning_threshold_is_configurable_and_clamped() {
         let mut st = State::default();

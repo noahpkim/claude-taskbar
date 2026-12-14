@@ -179,6 +179,15 @@ pub enum UsageReason { NoToken, Expired, RateLimited, Network, BadResponse }
 #[serde(rename_all = "camelCase")]
 pub struct UsageWindow { pub pct: u8, pub precise: f64, pub resets_at_ms: Option<u64> }
 
+impl UsageWindow {
+    /// A window whose reset time has passed counts as reset (0%, no countdown) until a fresh sample arrives.
+    pub fn expire(&mut self, now: u64) -> bool {
+        let gone = self.resets_at_ms.is_some_and(|t| t <= now);
+        if gone { self.pct = 0; self.precise = 0.0; self.resets_at_ms = None; }
+        gone
+    }
+}
+
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageView {

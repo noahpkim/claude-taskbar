@@ -234,6 +234,19 @@ describe('meter model', () => {
     expect(meterHtml(unavailable, style, false, now)).toContain('<span class="num claude"><b>--</b></span>');
     expect(meterHtml(at(42), style, false, now)).toContain('<span class="num claude"><b>42</b><i>%</i></span>');
   });
+  it('treats a window whose reset time has passed as reset: 0%, no countdown, still dimmed', () => {
+    const old: Snapshot = { ...snap, usage: { ...snap.usage, status: 'stale', fiveHour: { pct: 94, precise: 94, resetsAtMs: now - 1 }, fiveHourFullAtMs: now + 60_000 },
+      codexUsage: { ...codexUsage, fiveHour: { pct: 32, precise: 32, resetsAtMs: now + 3600_000 }, sevenDay: null } };
+    const m = meterModel(old, now);
+    expect(m).toMatchObject({ big: 32, chip: '', stale: false });
+    expect(m.lanes[0]).toMatchObject({ pct: 0, level: '', stale: true });
+    expect(m.tip).toContain('Claude 5h  0%\n');
+    expect(m.tip).not.toContain('94%');
+    expect(meter(old.usage, now)).toMatchObject({ pct: 0, reset: '', soon: '', stale: true });
+    expect(meter(old.usage, now).tip).toContain('5-hour limit: 0% used\n');
+    expect(meterModel({ ...old, codexUsage: null }, now)).toMatchObject({ big: 0, chip: '', stale: true });
+    expect(meterModel({ ...old, codexUsage: null }, now - 2).big).toBe(94);
+  });
 });
 
 it('tints the big number with the provider that drives it', () => {
