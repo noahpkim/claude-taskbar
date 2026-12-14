@@ -73,6 +73,7 @@ export interface Settings {
   soundsPermission: boolean; soundsDone: boolean;
   toastPermission: boolean; toastDone: boolean; toastUsage: boolean;
   usageWarnPct: number; // 50..95
+  statuslineTap: boolean; // opt-in, default false
   startWithWindows: boolean;
   accessoriesEnabled: boolean; // opt-in; default false (true on migration when accessories was non-empty)
   meterStyle: MeterStyle; // default 'a'

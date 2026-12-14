@@ -34,7 +34,7 @@ fn statusline_requires_both_gates_and_round_trips_exact_bytes() {
         let saved = dir.join("statusline-orig.json");
         let mut cfg: Config = serde_json::from_str("{}").unwrap();
         assert!(!cfg.statusline_tap);
-        assert!(serde_json::to_value(cfg.settings(false)).unwrap().get("statuslineTap").is_none());
+        assert_eq!(serde_json::to_value(cfg.settings(false)).unwrap()["statuslineTap"], false);
         let exe = plan().exe;
         assert!(!install_statusline(&path, &dir, &exe, &cfg, true).unwrap().changed);
         cfg.statusline_tap = true;

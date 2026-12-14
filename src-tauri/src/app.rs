@@ -73,6 +73,16 @@ fn get_settings(ctx: State<Arc<Ctx>>) -> config::Settings { ctx.cfg.lock().unwra
 #[tauri::command]
 fn set_settings(app: tauri::AppHandle, ctx: State<Arc<Ctx>>, settings: config::Settings) -> Result<config::Settings, String> {
     let mut cfg = ctx.cfg.lock().unwrap();
+    if settings.statusline_tap != cfg.statusline_tap {
+        let path = hooks_ctl::settings_path();
+        let result = hooks_ctl::change_statusline(&path, &mut cfg, settings.statusline_tap);
+        let error = result.err().map(|e| format!("Status line setup failed: {e}"));
+        if let Some(t) = ctx.tray.get() {
+            let hooks = hooks_ctl::state(&path, &hooks_ctl::plan(&cfg));
+            t.show(&hooks, error.as_deref().or(ctx.note.lock().unwrap().as_deref()));
+        }
+        if let Some(msg) = error { log(&msg); return Err(msg); }
+    }
     cfg.apply(&settings);
     config::save(&cfg).map_err(|e| format!("could not save settings: {e}"))?;
     if settings.start_with_windows != autostart::is_enabled() { autostart::set(settings.start_with_windows)?; }

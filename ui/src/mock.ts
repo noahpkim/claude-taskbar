@@ -53,7 +53,7 @@ export async function installMock() {
   if (dock === 'top') snap.dock = { edge: 'top', side: 'left' };
   if (dock === 'left' || dock === 'right' || dock === 'float') snap.dock = { edge: 'bottom', side: dock };
   const card = q.get('card');
-  let settings: Settings = { soundsPermission: true, soundsDone: true, toastPermission: true, toastDone: false, toastUsage: true, usageWarnPct: 80, startWithWindows: true, placement: 'auto', monitor: null, accessoriesEnabled: q.get('accs') != null, meterStyle: (q.get('style') ?? 'a') as Settings['meterStyle'], accessories: Object.fromEntries((q.get('accs') ?? '').split(',').filter(Boolean).map(x => x.split(':'))) };
+  let settings: Settings = { soundsPermission: true, soundsDone: true, toastPermission: true, toastDone: false, toastUsage: true, usageWarnPct: 80, statuslineTap: false, startWithWindows: true, placement: 'auto', monitor: null, accessoriesEnabled: q.get('accs') != null, meterStyle: (q.get('style') ?? 'a') as Settings['meterStyle'], accessories: Object.fromEntries((q.get('accs') ?? '').split(',').filter(Boolean).map(x => x.split(':'))) };
   mockIPC((cmd, args) => {
     if (cmd === 'get_snapshot') return snap;
     if (cmd === 'get_stats') return STATS;

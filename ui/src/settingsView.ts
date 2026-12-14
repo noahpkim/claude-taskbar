@@ -17,6 +17,7 @@ const sw = (id: BoolKey, label: string, s: Settings) =>
   `<input type="checkbox" role="switch" class="sw" id="${id}" aria-label="${label}"${s[id] ? ' checked' : ''}>`;
 
 export function settingsHtml(s: Settings): string {
+  const tapLabel = "Read exact usage from Claude Code's status line";
   const pct = ((s.usageWarnPct - WARN_MIN) / (WARN_MAX - WARN_MIN)) * 100;
   return `<section><h2>Notifications</h2><div class="card">
     <div class="cols" aria-hidden="true"><span class="grow"></span><span>Sound</span><span>Toast</span></div>
@@ -27,6 +28,9 @@ export function settingsHtml(s: Settings): string {
       <input type="range" id="usageWarnPct" min="${WARN_MIN}" max="${WARN_MAX}" step="1" value="${s.usageWarnPct}" style="--fill:${pct}%">
       <output id="warnVal" for="usageWarnPct">${s.usageWarnPct}%</output></div>
   </div></section>
+  <section><h2>Usage</h2><div class="card">
+    <div class="r tall"><label class="grow" for="statuslineTap">${tapLabel}</label>${sw('statuslineTap', tapLabel, s)}</div>
+  </div><p class="foot">Wraps your existing status line; it keeps working.</p></section>
   <section><h2>Appearance</h2><div class="card">
     <div class="r"><label class="grow" for="accessoriesEnabled">Accessories</label>${sw('accessoriesEnabled', 'Accessories', s)}</div>
     <div class="r tall"><span class="grow" id="meterStyleLabel">Meter style</span><span class="segs" role="radiogroup" aria-labelledby="meterStyleLabel">${STYLES.map(([v, l]) => `<label class="seg"><input type="radio" name="meterStyle" value="${v}" id="meterStyle-${v}"${s.meterStyle === v ? ' checked' : ''}>${l}</label>`).join('')}</span></div>

@@ -1,6 +1,4 @@
-//! Installing and removing the widget's Claude Code and Codex hooks on the user's behalf.
-//! Nothing here runs on its own: the first write to the real settings.json only happens after the
-//! user picks "Install hooks" (tray) or runs `claude-taskbar.exe --install-hooks`.
+//! Hook setup and the separately opted-in Claude Code status line wrapper.
 use crate::model::Source;
 use crate::config::{self, Config};
 use crate::installer::{self, InstallError, InstallPlan, InstallStatus, Report};
@@ -83,13 +81,35 @@ pub fn repair_if_approved(settings: &Path, cfg: &Config) -> Option<Result<Report
     report.map(Ok)
 }
 
-/// `--install-hooks` / `--uninstall-hooks`: scriptable, and usable when the widget cannot start.
+/// Both installer gates need approval, including while restoring the original command.
+pub fn change_statusline(settings: &Path, cfg: &mut Config, enabled: bool) -> Result<Report, InstallError> {
+    let mut approved = cfg.clone();
+    approved.statusline_tap = true;
+    let report = if enabled {
+        installer::install_statusline(settings, &config::dir(), &std::env::current_exe()?, &approved, true)?
+    } else {
+        installer::uninstall_statusline(settings, &config::dir(), &approved, true)?
+    };
+    cfg.statusline_tap = enabled;
+    Ok(report)
+}
+
+/// Scriptable setup, usable when the widget cannot start.
 pub fn cli(args: &[String]) -> i32 {
     unsafe { crate::win32::AttachConsole(0xFFFF_FFFF); } // print into the parent console, if any
+    let enable = args.iter().any(|a| a == "--install-statusline");
+    let disable = args.iter().any(|a| a == "--uninstall-statusline");
+    let installing = args.iter().any(|a| a == "--install-hooks");
+    let removing = args.iter().any(|a| a == "--uninstall-hooks");
+    if (enable && disable) || ((enable || disable) && (installing || removing)) {
+        println!("failed: conflicting setup flags");
+        return 1;
+    }
     let mut cfg = config::load();
     let path = settings_path();
-    let installing = args.iter().any(|a| a == "--install-hooks");
-    let res = if installing { install(&path, &mut cfg) } else { uninstall(&path, &mut cfg) };
+    let res = if enable || disable {
+        change_statusline(&path, &mut cfg, enable).and_then(|r| { config::save(&cfg)?; Ok(r) })
+    } else if installing { install(&path, &mut cfg) } else { uninstall(&path, &mut cfg) };
     match res {
         Ok(r) => {
             println!("ok: changed={} backup={:?} file={}", r.changed, r.backup, path.display());
@@ -116,6 +136,49 @@ mod tests {
     fn cfg(token: &str) -> Config { Config { token: token.into(), ..Config::default() } }
     const T1: &str = "11111111111111111111111111111111";
     const T2: &str = "22222222222222222222222222222222";
+
+    #[test] fn statusline_toggle_wraps_and_restores_only_on_success() {
+        let _guard = ENV.lock().unwrap();
+        let path = tmp("statusline");
+        let mut c = cfg(T1);
+        std::fs::write(&path, "{ broken").unwrap();
+        assert!(change_statusline(&path, &mut c, true).is_err());
+        assert!(!c.settings(false).statusline_tap);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ broken");
+
+        let original = r#"{"statusLine": { "type": "command", "command": "echo hi" }, "theme":"dark"}"#;
+        std::fs::write(&path, original).unwrap();
+        assert!(change_statusline(&path, &mut c, true).unwrap().changed);
+        assert!(c.settings(false).statusline_tap);
+        let wrapped = std::fs::read_to_string(&path).unwrap();
+        assert!(wrapped.contains(" --statusline"));
+        std::fs::write(&path, original).unwrap();
+        assert!(change_statusline(&path, &mut c, false).is_err());
+        assert!(c.statusline_tap);
+        std::fs::write(&path, wrapped).unwrap();
+        assert!(change_statusline(&path, &mut c, false).unwrap().changed);
+        assert!(!c.settings(false).statusline_tap);
+        assert_eq!(std::fs::read_to_string(path).unwrap(), original);
+    }
+
+    #[test] fn statusline_cli_persists_only_successful_changes() {
+        let _guard = ENV.lock().unwrap();
+        let path = tmp("statusline-cli");
+        let previous = std::env::var_os("CLAUDE_TASKBAR_SETTINGS");
+        std::env::set_var("CLAUDE_TASKBAR_SETTINGS", &path);
+        let install = || cli(&["--install-statusline".into()]);
+        std::fs::write(&path, "invalid").unwrap();
+        assert_eq!(install(), 1);
+        assert!(!config::load().statusline_tap);
+        std::fs::write(&path, "{}").unwrap();
+        assert_eq!(install(), 0);
+        assert!(config::load().statusline_tap);
+        assert_eq!(cli(&["--uninstall-statusline".into()]), 0);
+        assert!(!config::load().statusline_tap);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{}");
+        if let Some(p) = previous { std::env::set_var("CLAUDE_TASKBAR_SETTINGS", p); }
+        else { std::env::remove_var("CLAUDE_TASKBAR_SETTINGS"); }
+    }
 
     #[test] fn install_needs_the_explicit_call_and_uninstall_restores() {
         let _guard = ENV.lock().unwrap();

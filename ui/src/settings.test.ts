@@ -9,9 +9,19 @@ import { activeReaction, waitLabel } from './reactions';
 import { accessoriesHtml, applyAccessory, applyChange, hooksHtml, settingsHtml } from './settingsView';
 
 const snap = fixture as unknown as Snapshot;
-const defaults = { placement: 'auto' as const, monitor: null, soundsPermission: true, soundsDone: true, toastPermission: true, toastDone: false, toastUsage: true, usageWarnPct: 80, startWithWindows: false, accessoriesEnabled: false, meterStyle: 'a' as const, accessories: {} };
+const defaults = { placement: 'auto' as const, monitor: null, soundsPermission: true, soundsDone: true, toastPermission: true, toastDone: false, toastUsage: true, usageWarnPct: 80, statuslineTap: false, startWithWindows: false, accessoriesEnabled: false, meterStyle: 'a' as const, accessories: {} };
 
 describe('settings form', () => {
+  it('shows the status line switch off by default and reflects both changes', () => {
+    const html = settingsHtml(defaults);
+    expect(html.match(/type="checkbox"[^>]*id="statuslineTap"/g)).toHaveLength(1);
+    expect(html).toContain(`for="statuslineTap">Read exact usage from Claude Code's status line</label>`);
+    expect(html).toContain('Wraps your existing status line; it keeps working.');
+    expect(html).not.toMatch(/id="statuslineTap"[^>]*checked/);
+    const on = applyChange(defaults, 'statuslineTap', true);
+    expect(settingsHtml(on)).toMatch(/id="statuslineTap"[^>]*checked/);
+    expect(applyChange(on, 'statuslineTap', false)).toEqual(defaults);
+  });
   it('shows and hides live project pickers immediately, before save resolves', async () => {
     const form = { innerHTML: '', addEventListener: vi.fn() };
     const accs = { innerHTML: '', addEventListener: vi.fn() };

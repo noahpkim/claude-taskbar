@@ -9,7 +9,7 @@ fn main() {
         claude_taskbar::hook_cli::run(args.iter().any(|a| a == "--codex"));
         return;
     }
-    if args.iter().any(|a| a == "--install-hooks" || a == "--uninstall-hooks") {
+    if args.iter().any(|a| matches!(a.as_str(), "--install-hooks" | "--uninstall-hooks" | "--install-statusline" | "--uninstall-statusline")) {
         std::process::exit(claude_taskbar::hooks_ctl::cli(&args));
     }
     claude_taskbar::app::run();

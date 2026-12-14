@@ -51,6 +51,8 @@ pub struct Settings {
     pub toast_permission: bool, pub toast_done: bool, pub toast_usage: bool,
     pub usage_warn_pct: u8, pub start_with_windows: bool,
     #[serde(default)]
+    pub statusline_tap: bool,
+    #[serde(default)]
     pub placement: Placement,
     #[serde(default)]
     pub monitor: Option<String>,
@@ -67,12 +69,13 @@ impl Config {
         Settings { sounds_permission: self.sounds_permission, sounds_done: self.sounds_done, toast_permission: self.toast_permission,
             toast_done: self.toast_done, toast_usage: self.toast_usage, usage_warn_pct: self.usage_warn_pct.clamp(50, 95), start_with_windows,
             placement: self.placement, monitor: self.monitor.clone(), accessories: self.accessories.clone(),
-            accessories_enabled: self.accessories_enabled, meter_style: self.meter_style }
+            accessories_enabled: self.accessories_enabled, meter_style: self.meter_style, statusline_tap: self.statusline_tap }
     }
     pub fn apply(&mut self, s: &Settings) {
         self.sounds_permission = s.sounds_permission; self.sounds_done = s.sounds_done;
         self.toast_permission = s.toast_permission; self.toast_done = s.toast_done; self.toast_usage = s.toast_usage;
         self.usage_warn_pct = s.usage_warn_pct.clamp(50, 95);
+        self.statusline_tap = s.statusline_tap;
         self.placement = s.placement;
         self.accessories_enabled = s.accessories_enabled; self.meter_style = s.meter_style;
         self.monitor = s.monitor.clone().filter(|id| !id.is_empty() && id.encode_utf16().count() < 32);
@@ -184,6 +187,17 @@ mod tests {
             assert_eq!((c.meter_style, c.port), (MeterStyle::A, 1234));
         }
     }
+    #[test] fn statusline_tap_defaults_off_and_round_trips() {
+        let mut c = load_json("{}");
+        assert!(!c.settings(false).statusline_tap);
+        for enabled in [true, false] {
+            let mut wire = serde_json::to_value(c.settings(false)).unwrap();
+            wire["statuslineTap"] = enabled.into();
+            c.apply(&serde_json::from_value(wire).unwrap());
+            let stored = load_json(&serde_json::to_string(&c).unwrap()).settings(false);
+            assert_eq!(serde_json::to_value(stored).unwrap()["statuslineTap"], enabled);
+        }
+    }
     #[test] fn placement_defaults_and_round_trips() {
         let mut c: Config = serde_json::from_str("{}").unwrap();
         assert_eq!((c.placement, &c.monitor), (Placement::Auto, &None));
@@ -208,6 +222,7 @@ mod tests {
         // a page that does not know the field leaves it empty; an old config.json without it loads as {}
         let old: Settings = serde_json::from_str(r#"{"soundsPermission":true,"soundsDone":true,"toastPermission":true,"toastDone":true,"toastUsage":true,"usageWarnPct":80,"startWithWindows":false}"#).unwrap();
         assert!(old.accessories.is_empty());
+        assert!(!old.statusline_tap);
         assert!(serde_json::from_str::<Config>(r#"{"port":1}"#).unwrap().accessories.is_empty());
     }
     #[test] fn token_is_32_lower_hex() {
