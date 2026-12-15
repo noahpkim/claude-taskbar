@@ -74,8 +74,9 @@ export function mainSprite(s: Slot, acc: number | null, o: { dpr: number; heat: 
   const base = pipSprite(st, 24, dpr, s.source, heat);
   const flameOn = usage && !robot && s.hot && o.usagePct >= 90;
   const packN = robot ? s.bat : s.ctx >= 2 ? s.ctx : 0; // Pip: stages 2-3 are the 70%+ ones
-  const pack = usage && !flameOn && packN && st !== 'stale' ? sprite(st, 24, dpr, 'ov', `${robot ? 'codex/ctx' : 'ctx'}/pack${packN}-${st}`) : '';
-  const hat = !robot && !s.chip && !flameOn && !pack && acc != null ? accessory(acc, st, 24, dpr) : '';
+  // one decoration: flame > project accessory > context pack (context is also in the hover card)
+  const hat = !robot && !s.chip && !flameOn && acc != null ? accessory(acc, st, 24, dpr) : '';
+  const pack = usage && !flameOn && !hat && packN && st !== 'stale' ? sprite(st, 24, dpr, 'ov', `${robot ? 'codex/ctx' : 'ctx'}/pack${packN}-${st}`) : '';
   const sign = s.unseen ? sprite(`sign-${st}`, 24, dpr, 'ov', `seen/sign-${st}`) : '';
   const sweat = usage && !robot && (heat >= 2 || s.sweat) ? sprite('overlay-sweat', 24, dpr, 'ov') : '';
   const pant = !robot && heat === 3 && st !== 'stale' ? sprite(st, 24, dpr, 'ov', `pant/pant-${st}`) : '';

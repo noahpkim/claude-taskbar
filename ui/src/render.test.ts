@@ -42,7 +42,7 @@ it.each(['typing', 'searching', 'running', 'thinking', 'asleep'] as const)('%s r
   const html = slotHtml(slot(state), options);
   expect(html).not.toContain('state-badge');
   for (const file of [`tint3-${state}`, 'overlay-sweat', `pant-${state}`, 'flame']) expect(html).toContain(file + '.png');
-  expect(slotHtml(slot(state, { hot: false }), options)).toContain(`ctx/pack3-${state}.png`);
+  expect(slotHtml(slot(state, { hot: false }), { ...options, accOn: false })).toContain(`ctx/pack3-${state}.png`);
 });
 
 it('leaves stale grey without a badge or pack', () => {

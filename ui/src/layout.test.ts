@@ -230,16 +230,16 @@ describe('shrink ladder', () => {
   });
 });
 
-describe('decoration rule: one per sprite, flame > pack > accessory, none while amber', () => {
+describe('decoration rule: one per sprite, flame > accessory > pack, none while amber', () => {
   const o = { dpr: 1, heat: 0, react: null, usagePct: 0 };
   const slot = (p: Partial<ReturnType<typeof buildLayout>['slots'][0]>) => ({ ...buildLayout(withSessions([sess('a', 'typing')])).slots[0], ...p });
   const decos = (html: string) => ['flame.png', '/ctx/', 'acc/'].filter(d => html.includes(d)).length;
-  it('flame wins, then pack, then accessory', () => {
+  it('flame wins, then accessory, then pack', () => {
     expect(mainSprite(slot({ hot: true, ctx: 3 }), 1, { ...o, usagePct: 95 })).toContain('flame.png');
     expect(decos(mainSprite(slot({ hot: true, ctx: 3 }), 1, { ...o, usagePct: 95 }))).toBe(1);
     expect(decos(mainSprite(slot({ ctx: 2 }), 1, o))).toBe(1);
-    expect(mainSprite(slot({ ctx: 2 }), 1, o)).toContain('ctx/pack2');
-    expect(mainSprite(slot({ ctx: 1 }), 1, o)).toContain('acc/'); // under 70% no pack, accessory shows
+    expect(mainSprite(slot({ ctx: 2 }), 1, o)).toContain('acc/');
+    expect(mainSprite(slot({ ctx: 2 }), null, o)).toContain('ctx/pack2'); // no accessory: the pack shows
   });
   it('amber wears nothing; robots get a battery, no flame, no sweat', () => {
     expect(decos(mainSprite(slot({ chip: true, ctx: 3, hot: true }), 1, { ...o, usagePct: 95 }))).toBe(0);
