@@ -63,7 +63,6 @@ html, body { background: transparent; overflow: hidden; user-select: none; curso
 .mw .ov { top: 0; left: 0; }
 .more { cursor: pointer; }
 .more:hover { filter: brightness(1.15); }
-.wt.fail { position: relative; margin-inline: -40px; text-align: center; color: var(--text-2); }
 .caption, .wt { margin-top: 2px; white-space: nowrap; color: var(--text-2); }
 .wt { font-variant-numeric: tabular-nums; color: var(--warn); }
 /* floating panel: same content, rounded, with room to grab */

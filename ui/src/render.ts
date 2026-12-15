@@ -86,8 +86,6 @@ export function mainSprite(s: Slot, acc: number | null, o: { dpr: number; heat: 
   return (o.react === 'tests' ? `<span class="hop" style="--px:${spritePx(24, dpr)}px;--k:${spritePx(24, dpr) / 24}">${body}</span>` : body) + fx + flame;
 }
 
-/** Session id -> time until which its slot shows the focus-failure caption. */
-export const focusFailed = new Map<string, number>();
 
 export function slotHtml(s: Slot, o: { foldMinis: boolean; dpr: number; heat: number; codexHeat: number; now: number; hideTimer: boolean; react: string | null; accOn: boolean; usagePct: number }) {
   const acc = s.id && o.accOn ? s.acc : null; // the empty placeholder wears nothing; none when the setting is off
@@ -97,12 +95,11 @@ export function slotHtml(s: Slot, o: { foldMinis: boolean; dpr: number; heat: nu
   const wrap = (sprite: string) => `<span class="mw">${sprite}</span>`;
   const dot = s.childDot ? '<i class="dot"></i>' : '';
   const wait = o.hideTimer ? '' : waitLabel(s.waitingSinceMs, o.now);
-  const failed = s.id && o.now < (focusFailed.get(s.id) ?? 0) ? `<span class="wt fail">Terminal not found</span>` : '';
   const caption = s.caption ? `<span class="caption">${esc(s.caption)}</span>` : '';
   const minis = !s.miniCount ? '' : folds(s.miniCount, o.foldMinis)
     ? `<span class="badge" title="${s.miniCount} subagents">${wrap(pipSprite('mini-working', 14, o.dpr, s.source, heat))}${s.miniCount}</span>`
     : `<div class="minis">${s.minis.map(a => wrap(miniSprite(a, s.source, o.dpr, heat, codexHeat))).join('')}</div>`;
-  return `<div class="ag${kind ? ' ' + kind : ''}" style="width:${s.width}px" data-id="${esc(s.id)}"${s.id ? '' : ' title="No sessions running"'}><div class="row1"><div class="pw">${mainSprite(s, acc, o)}${badge}${dot}</div>${minis}</div>${failed || (wait ? `<span class="wt">${wait}</span>` : caption)}</div>`;
+  return `<div class="ag${kind ? ' ' + kind : ''}" style="width:${s.width}px" data-id="${esc(s.id)}"${s.id ? '' : ' title="No sessions running"'}><div class="row1"><div class="pw">${mainSprite(s, acc, o)}${badge}${dot}</div>${minis}</div>${(wait ? `<span class="wt">${wait}</span>` : caption)}</div>`;
 }
 
 const cache = new Map<string, { el: HTMLElement; html: string }>();

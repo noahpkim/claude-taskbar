@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { CardKind, CardRequest, FocusResult, Settings, Snapshot } from './contract';
 import { cardHeight, listHeight, STATS_CARD, stripSnapshot } from './layout';
-import { focusFailed, render } from './render';
+import { render } from './render';
 import { dockLayout } from './placement';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
@@ -54,12 +54,7 @@ root.addEventListener('pointerdown', async e => {
     return;
   }
   const r = await invoke<FocusResult>('focus_session', { sessionId: id });
-  if (!r.ok) {
-    console.warn('focus_session failed:', r.reason);
-    focusFailed.set(id, Date.now() + 3000);
-    apply(snap);
-    setTimeout(() => apply(snap), 3100);
-  }
+  if (!r.ok) console.warn('focus_session failed:', r.reason);
 });
 
 // right-click anywhere on the strip opens Settings (the tray icon is often hidden in the overflow)

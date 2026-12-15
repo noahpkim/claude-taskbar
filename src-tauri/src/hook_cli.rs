@@ -244,9 +244,34 @@ fn parse_payload(raw: &[u8], codex: bool) -> Option<Value> {
     Some(payload)
 }
 
+/// A Codex session started from inside a Claude Code session is drawn as a drone under that session
+/// (Claude Code passes CLAUDE_CODE_SESSION_ID to its child processes). None = nothing to send.
+fn nest_under_claude(mut p: Value, parent: &str) -> Option<Value> {
+    let event = match p["hook_event_name"].as_str()? {
+        "SessionStart" | "UserPromptSubmit" => "SubagentStart",
+        "Stop" | "SessionEnd" | "Interrupt" => "SubagentStop",
+        e @ ("PreToolUse" | "PostToolUse" | "PermissionRequest") => e,
+        _ => return None, // Codex's own sub-agents fold into this one drone
+    };
+    let id = p["session_id"].as_str()?.to_owned();
+    p["hook_event_name"] = json!(event);
+    p["agent_id"] = json!(format!("codex-{id}"));
+    p["agent_type"] = json!("gpt:codex");
+    p["session_id"] = json!(parent);
+    p["source"] = json!("claude");
+    for k in ["cwd", "transcript_path", "startup_source"] { p.as_object_mut()?.remove(k); }
+    Some(p)
+}
+
 fn forward(codex: bool) -> Option<()> {
     let raw = read_stdin()?;
     if !codex { dbg("stdin read"); }
+    let parent = std::env::var("CLAUDE_CODE_SESSION_ID").ok().filter(|_| codex).filter(|s| !s.is_empty());
+    if let Some(parent) = parent {
+        let payload = nest_under_claude(serde_json::from_slice(&raw).ok()?, &parent)?;
+        let (addr, token) = endpoint()?;
+        return post(addr, "/h", &token, payload.to_string().as_bytes()).ok();
+    }
     let mut payload = parse_payload(&raw, codex)?;
     let (addr, token) = endpoint()?;
     if !codex { dbg("endpoint ok"); }
@@ -338,6 +363,20 @@ mod tests {
         std::fs::write(d.join("statusline-orig.json.old"), json!({"command": 5}).to_string()).unwrap();
         assert_eq!(original_statusline(&d, b"{}"), 1, "bad command");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test] fn codex_inside_claude_becomes_a_drone_of_that_session() {
+        use crate::{model::*, reducer::reduce};
+        let mut st = State::default();
+        fn send(st: &mut State, p: Value, now: u64) { if let Some(h) = Hook::parse(&p).unwrap() { reduce(st, Input::Hook(h), now); } }
+        send(&mut st, json!({"hook_event_name":"SessionStart","session_id":"claude-1","source":"startup","cwd":"C:/p"}), 0);
+        let codex = |event: &str| json!({"hook_event_name":event,"session_id":"cx-9","source":"startup","cwd":"C:/p","tool_name":"shell","tool_use_id":"a"});
+        for (event, now) in [("SessionStart", 1), ("PreToolUse", 2)] { send(&mut st, nest_under_claude(codex(event), "claude-1").unwrap(), now); }
+        assert_eq!(st.sessions.len(), 1, "no separate Codex robot");
+        assert_eq!(st.sessions[0].subagents.iter().map(|a| (a.id.as_str(), a.agent_type.as_str())).collect::<Vec<_>>(), [("codex-cx-9", "gpt:codex")]);
+        send(&mut st, nest_under_claude(codex("SessionEnd"), "claude-1").unwrap(), 3);
+        assert!(st.sessions[0].subagents.is_empty());
+        assert!(nest_under_claude(codex("SubagentStart"), "claude-1").is_none());
     }
 
     #[test] fn codex_compaction_preserves_active_turn() {
