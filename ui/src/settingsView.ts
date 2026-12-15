@@ -44,7 +44,7 @@ export function settingsHtml(s: Settings): string {
     <style>#showRow:has(#show-pips:checked) + #meterStyleRow { display: none; }</style>
     <div class="r"><label class="grow" for="accessoriesEnabled">Accessories</label>${sw('accessoriesEnabled', 'Accessories', s)}</div>
     ${segments('show', 'Show', SHOW, s.show ?? 'both')}
-    ${segments('meterStyle', 'Meter style', STYLES, s.meterStyle)}
+    ${MAC ? '' : segments('meterStyle', 'Meter style', STYLES, s.meterStyle)}
   </div></section>
   <section><h2>Startup</h2><div class="card"><div class="r"><label class="grow" for="startWithWindows">${startLabel}</label>${sw('startWithWindows', startLabel, s)}</div></div></section>`;
 }

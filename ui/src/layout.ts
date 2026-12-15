@@ -141,7 +141,7 @@ export function buildLayout(snap: Snapshot & { show?: Show }, prev: string[] = [
   const waiting = all.filter(s => s.amber).length;
   const urg = (s: Slot) => (s.amber ? -1 : RANK[s.state]);
   const priority = [...all].sort((a, b) => urg(a) - urg(b));
-  let shown = Math.min(MAX_SLOTS, all.length);
+  let shown = Math.min(notch ? 1 : MAX_SLOTS, all.length); // notch: the most urgent session; hovering lists the rest
   for (let step = 0; ; step++) {
     const foldMinis = step >= 2, hideReset = notch || step >= 3;
     const showCodex = !!codex;

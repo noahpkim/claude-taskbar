@@ -23,7 +23,7 @@ pub struct CardRequest { pub kind: String, pub session_id: Option<String>, pub a
 
 /// One above the menu bar (NSMainMenuWindowLevel 24), the same as status items' menus.
 const LEVEL: isize = 25;
-/// Room for about three Pips and the meter; more would run into app menus on the left.
+/// Enough that the page never folds its single Pip or the meter away.
 const BUDGET: u32 = 300;
 const MARGIN: f64 = 6.0;
 const CARD_IDLE_DESTROY: Duration = Duration::from_secs(120);
@@ -39,6 +39,8 @@ static WIDTH: AtomicU32 = AtomicU32::new(0);
 static LEFT: AtomicU32 = AtomicU32::new(0);
 static SHOWN: AtomicBool = AtomicBool::new(false);
 static CARD: Mutex<Option<(CardRequest, Instant)>> = Mutex::new(None);
+/// The hover card on screen, so the pointer can move into it and click a row.
+static HOVER_CARD: Mutex<Option<NSRect>> = Mutex::new(None);
 static CARD_POPOVER: AtomicBool = AtomicBool::new(false);
 static CARD_PENDING: AtomicBool = AtomicBool::new(false);
 static CARD_GEN: AtomicU32 = AtomicU32::new(0);
@@ -119,6 +121,11 @@ fn hit(rect: NSRect, p: NSPoint) -> Option<(f64, f64)> {
     (x >= 0.0 && x < rect.size.width && y >= -1.0 && y < rect.size.height).then_some((x, y.max(0.0)))
 }
 
+/// Inside the hover card or the gap between it and the strip.
+fn in_card(card: NSRect, p: NSPoint) -> bool {
+    hit(NSRect::new(card.origin, NSSize::new(card.size.width, card.size.height + MARGIN)), p).is_some()
+}
+
 /// WebKit sends no hover events to a window that is not key, and this one never is, so the pointer is polled.
 fn worker() {
     let mut last: Option<(f64, f64)> = None;
@@ -126,8 +133,10 @@ fn worker() {
         std::thread::sleep(Duration::from_millis(100));
         let Some(app) = APP.get() else { continue };
         if SHOWN.load(SeqCst) {
-            let at = strip().and_then(|(_, r)| hit(r, NSEvent::mouseLocation()));
-            if at != last { last = at; let _ = app.emit_to("strip", "pointer", at); }
+            let p = NSEvent::mouseLocation();
+            let at = strip().and_then(|(_, r)| hit(r, p));
+            let in_card = at.is_none() && HOVER_CARD.lock().unwrap().is_some_and(|r| in_card(r, p));
+            if at != last && !in_card { last = at; let _ = app.emit_to("strip", "pointer", at); }
         }
         if n % 20 == 0 { on_main(update); card_gc(app); }
         if n % 30 == 0 && SHOWN.load(SeqCst) { crate::focus::poll_foreground(&crate::app::session_windows(app)); }
@@ -159,7 +168,7 @@ pub fn set_left(logical: u32) { LEFT.store(logical, SeqCst); }
 pub fn set_width(_app: &AppHandle, logical: u32) { WIDTH.store(logical, SeqCst); on_main(update); }
 
 pub fn show_card(app: &AppHandle, req: &CardRequest) {
-    let popover = req.kind != "agent"; // click-opened popovers (usage, hidden-session list) take focus and close on blur
+    let popover = req.kind == "stats"; // click-opened: takes focus and closes on blur. The others open on hover
     let existing = app.get_webview_window("card");
     if popover {
         // a click that just blurred the popover counts as the second click that closes it
@@ -189,6 +198,7 @@ pub fn show_card(app: &AppHandle, req: &CardRequest) {
         if fresh { float_above_menu_bar(&w, m); }
         with_ns(&w, m, |n| { n.orderOut(None); n.setFrame_display(card_rect(&g, s.origin.x, &r), true); });
         CARD_POPOVER.store(popover, SeqCst);
+        *HOVER_CARD.lock().unwrap() = (!popover).then(|| card_rect(&g, s.origin.x, &r));
         CARD_PENDING.store(true, SeqCst);
         let gen = CARD_GEN.fetch_add(1, SeqCst) + 1;
         *CARD.lock().unwrap() = Some((r.clone(), Instant::now()));
@@ -216,6 +226,7 @@ pub fn card_ready(_app: &AppHandle) {
 pub fn hide_card(app: &AppHandle) {
     CARD_PENDING.store(false, SeqCst);
     CARD_POPOVER.store(false, SeqCst);
+    *HOVER_CARD.lock().unwrap() = None;
     if let Some(w) = app.get_webview_window("card") { let _ = w.hide(); }
     let _ = app.emit_to("strip", "card_hidden", ()); // keeps the strip's open flag honest
     if let Some((_, t)) = CARD.lock().unwrap().as_mut() { *t = Instant::now(); }
@@ -264,5 +275,7 @@ mod tests {
         let req = |x| CardRequest { kind: "stats".into(), session_id: None, anchor_x: x, width: 248.0, height: 188.0 };
         assert_eq!(card_rect(&G, 701.0, &req(10.0)).origin, NSPoint::new(711.0, 880.0));
         assert_eq!(card_rect(&G, 701.0, &req(2000.0)).origin.x, 1456.0);
+        let card = card_rect(&G, 701.0, &req(10.0)); // the pointer can cross the gap (y 1068..1074) into it
+        for (y, inside) in [(1073.0, true), (900.0, true), (879.0, false)] { assert_eq!(in_card(card, NSPoint::new(800.0, y)), inside); }
     }
 }

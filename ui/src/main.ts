@@ -42,6 +42,9 @@ function wrapNotch([notchW, notchH]: [number, number]) {
   if (width !== lastWidth || left !== lastLeft) { lastWidth = width; lastLeft = left; void invoke('set_strip_width', { width, left }); }
 }
 
+/** Cards line up with the control that opened them, or centre under the notch. */
+const anchor = (el: HTMLElement, width: number) => Math.round(snap.dock.notch ? (root.offsetWidth - width) / 2 : el.getBoundingClientRect().left);
+
 const slotOf = (e: Event) => (e.target as HTMLElement).closest<HTMLElement>('.ag');
 
 // meter click toggles the stats popover (also closes on click-outside / Esc, reported by `card_hidden`)
@@ -53,7 +56,7 @@ root.addEventListener('click', e => {
   if (open === kind) { open = null; void invoke('hide_card'); return; }
   open = kind;
   const size = more ? { width: 248, height: listHeight(+(more.dataset.n ?? 0)) } : STATS_CARD;
-  const req: CardRequest = { kind, anchorX: Math.round(el.getBoundingClientRect().left), ...size };
+  const req: CardRequest = { kind, anchorX: anchor(el, size.width), ...size };
   void invoke('show_card', { req });
 });
 
@@ -83,7 +86,8 @@ function enter(el: HTMLElement) {
   showT = window.setTimeout(() => {
     const s = snap.sessions.find(x => x.id === id);
     if (!s) return;
-    const req: CardRequest = { kind: 'agent', sessionId: id, anchorX: Math.round(el.getBoundingClientRect().left), width: 248, height: cardHeight(s) };
+    const n = snap.sessions.length, list = !!snap.dock.notch && n > 1; // the notch shows one Pip, so hovering lists them all
+    const req: CardRequest = { kind: list ? 'list' : 'agent', sessionId: id, anchorX: anchor(el, 248), width: 248, height: list ? listHeight(n) : cardHeight(s) };
     open = null;
     void invoke('show_card', { req });
   }, 200);

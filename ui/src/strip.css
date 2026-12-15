@@ -68,12 +68,18 @@ html, body { background: transparent; overflow: hidden; user-select: none; curso
 /* floating panel: same content, rounded, with room to grab */
 #strip.float { background: var(--card); outline: 1px solid var(--card-edge); outline-offset: -1px; border-radius: 12px; box-shadow: var(--card-shadow); cursor: grab; }
 #strip.float :is(.ag, .use, .more) { cursor: default; }
-/* macOS: one black shape with the notch as its middle */
+/* macOS: the notch made slightly wider, the same on both sides: one Pip left, the usage number right */
 #strip.notch { background: #000; gap: 0; padding: 0; height: var(--nh); border-radius: 0 0 10px 10px; }
 #strip.notch::before { content: ""; flex: none; width: var(--nw); }
-#strip.notch #agents { order: -1; padding: 0 8px; gap: 6px; }
-#strip.notch #meter { order: 1; padding: 0 8px; }
-#strip.notch .ag { height: 30px; }
-#strip.notch .use { height: 30px; }
-#strip.notch .use.d { height: 24px; }
-#strip.notch :is(.ag:not(.need, .error), .use:not(.d), .more).hov { background: var(--hover); }
+#strip.notch :is(#agents, #meter) { display: flex; position: relative; flex: none; justify-content: center; width: 40px; padding: 0; }
+#strip.notch #agents { order: -1; }
+#strip.notch #meter { order: 1; }
+#strip.notch .ag { width: 32px !important; height: 30px; padding: 0; } /* the slot's inline width has room for subagents */
+#strip.notch :is(.minis, .badge, .bar) { display: none; }
+#strip.notch .use { height: 30px; padding: 0; }
+#strip.notch .lanes { gap: 3px; }
+#strip.notch .num { min-width: 0; }
+#strip.notch .more { position: absolute; right: 2px; bottom: 3px; width: auto; height: auto; padding: 0 2px; border-radius: 3px; background: #000; box-shadow: none;
+  color: var(--text-2); font-size: 9px; pointer-events: none; }
+#strip.notch .more.need { color: var(--warn); }
+#strip.notch .ag:not(.need, .error).hov, #strip.notch .use.hov { background: var(--hover); }
