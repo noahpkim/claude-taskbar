@@ -127,4 +127,15 @@ mod tests {
         assert_eq!(window_folder(&state, Path::new("/Users/x/other")), Some("/Users/x/other".into()));
         assert_eq!(window_folder(&state, Path::new("/Users/x/else")), None);
     }
+
+    /// Needs a real Terminal tab: cargo test -- --ignored jumps_to_this_terminal_tab
+    #[test]
+    #[ignore]
+    fn jumps_to_this_terminal_tab() {
+        let (hwnd, pid) = proc::console_owner().expect("run from a terminal app");
+        assert!(proc::tty_path(hwnd as i64).is_some());
+        assert_eq!(focus_session(Some(WindowRef { pid, hwnd: hwnd as i64 })), FocusResult { ok: true, reason: None });
+        assert!(TERMINAL_ALLOWED.load(Relaxed), "tab not found by tty");
+        assert_eq!(foreground(), hwnd as i64);
+    }
 }

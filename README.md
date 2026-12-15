@@ -60,6 +60,16 @@ The only external request checks Claude plan usage at `api.anthropic.com`. It us
 - Hook setup backs up existing files before editing `~/.claude/settings.json` and, if the Codex home folder exists, `~/.codex/hooks.json`. Codex paths follow `CODEX_HOME` when set.
 - `%APPDATA%\claude-taskbar\` holds preferences, the local hook endpoint, session-to-window mappings, logs and the original status line setting if enabled.
 
+## macOS
+
+On a Mac the strip wraps around the notch: Pips on the left, usage on the right. It hides when no session is running. Displays without a notch get the same strip at the top centre.
+
+- **Build:** install Node.js, stable Rust and the Xcode Command Line Tools, run `scripts/build-mac.sh`, then copy `src-tauri/target/release/bundle/macos/claude-taskbar.app` to `/Applications`.
+- **Set up:** open the app, choose **Install** under **Hooks**, and turn on **Read exact usage from Claude Code's status line**. On a Mac that setting is the only source of Claude usage, because the login token is in the Keychain and the widget doesn't read it.
+- **Click a session** to jump to its Terminal tab. macOS asks once for permission to control Terminal. VS Code and Cursor open the project's window; other terminals only come forward as an app.
+- **Control+Option+J** jumps to the session that's waited longest.
+- **Files** are in `~/Library/Application Support/claude-taskbar/`. Before deleting the app, choose **Uninstall** under **Hooks** and turn the status line setting off.
+
 ## Build from source
 
 Use Node.js 24, stable Rust (MSVC) and Visual Studio Build Tools with C++ support. Run one command in PowerShell from the repository root.
