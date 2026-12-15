@@ -52,6 +52,7 @@ pub enum Source { #[default] Claude, Codex }
 pub struct Hook {
     pub source: Source,
     pub compact: bool,
+    pub startup_or_resume: bool,
     pub event: HookName,
     pub session_id: String,
     pub agent_id: Option<String>,
@@ -90,9 +91,12 @@ impl Hook {
                 }
             }
         }
+        let source = if v["source"] == "codex" { Source::Codex } else { Source::Claude };
+        let start = if source == Source::Codex { &v["startup_source"] } else { &v["source"] };
         Ok(Some(Hook {
-            source: if v["source"] == "codex" { Source::Codex } else { Source::Claude },
-            compact: v["startup_source"] == "compact",
+            source,
+            compact: start == "compact",
+            startup_or_resume: matches!(start.as_str(), Some("startup" | "resume")),
             event, session_id,
             agent_id: s("agent_id"), agent_type: s("agent_type"), cwd: s("cwd"),
             transcript_path: s("transcript_path"), tool_name: s("tool_name"),
@@ -238,11 +242,12 @@ pub struct State {
     pub saved: Vec<SavedWindow>,
     /// (session_id, ended_at_ms): late events for these are ignored for a minute
     pub ended: Vec<(String, u64)>,
+    pub dismissed: Vec<String>,
     pub usage_alert: UsageAlert,
     pub codex_alert: UsageAlert,
 }
 impl Default for State {
-    fn default() -> Self { State { codex_usage: None, sessions: vec![], usage: UsageView::default(), sweat: false, prefs: Prefs::default(), foreground: 0, saved: vec![], ended: vec![], usage_alert: UsageAlert::default(), codex_alert: UsageAlert::default() } }
+    fn default() -> Self { State { codex_usage: None, sessions: vec![], usage: UsageView::default(), sweat: false, prefs: Prefs::default(), foreground: 0, saved: vec![], ended: vec![], dismissed: vec![], usage_alert: UsageAlert::default(), codex_alert: UsageAlert::default() } }
 }
 
 #[derive(Default, Clone, Debug)]
@@ -261,7 +266,7 @@ pub struct SessionMetrics { pub context_pct: Option<u8>, pub cache_hit_pct: Opti
 #[derive(Default, Clone, Debug)]
 pub struct Facts { pub sessions: HashMap<String, SessionFacts> }
 
-pub enum Input { Hook(Hook), StatusLine(Value), Tick(Facts), UsageChanged(UsageView), CodexUsageChanged(Option<CodexUsage>), Prefs(Prefs), Foreground(i64) /* a window came to the front */, Sounds(bool) /* legacy: both sound flags; the tray/app callers move to Prefs */, Refresh /* env changed: re-emit */ }
+pub enum Input { Hook(Hook), Dismiss(String), StatusLine(Value), Tick(Facts), UsageChanged(UsageView), CodexUsageChanged(Option<CodexUsage>), Prefs(Prefs), Foreground(i64) /* a window came to the front */, Sounds(bool) /* legacy: both sound flags; the tray/app callers move to Prefs */, Refresh /* env changed: re-emit */ }
 
 /// Settings the core needs (the rest of Settings lives in config.json and the shell).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

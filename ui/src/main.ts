@@ -74,8 +74,13 @@ root.addEventListener('pointerdown', async e => {
   if (!r.ok) console.warn('focus_session failed:', r.reason);
 });
 
-// right-click anywhere on the strip opens Settings (the tray icon is often hidden in the overflow)
-document.addEventListener('contextmenu', e => { e.preventDefault(); void invoke('open_settings'); });
+document.addEventListener('contextmenu', e => {
+  e.preventDefault();
+  const sessionId = slotOf(e)?.dataset.id;
+  if (!sessionId) { void invoke('open_settings'); return; }
+  clearTimeout(showT);
+  void invoke('show_session_menu', { sessionId }).catch(err => console.warn('Session menu failed:', err));
+});
 
 // hover card: open after 200 ms on a slot, close 100 ms after the pointer leaves
 let showT: number | undefined, hideT: number | undefined;

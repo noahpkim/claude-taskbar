@@ -75,6 +75,11 @@ fn jump_to_session(s: &Shared) {
 }
 #[tauri::command]
 fn open_settings(app: tauri::AppHandle) { window::open_settings(&app, false) }
+#[tauri::command]
+async fn show_session_menu(window: tauri::WebviewWindow, session_id: String) -> Result<(), String> {
+    window::hide_card(window.app_handle());
+    tray::session_menu(&window, &session_id).map_err(|e| e.to_string())
+}
 // async: creating a window from a sync command can deadlock on Windows
 #[tauri::command]
 async fn show_card(app: tauri::AppHandle, req: window::CardRequest) { window::show_card(&app, &req) }
@@ -170,7 +175,7 @@ pub fn run() {
     if !single_instance() { return; } // already running: exit quietly
     #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
     let mut app = tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![window::list_monitors, get_snapshot, set_strip_width, focus_session, show_card, hide_card, get_card, card_ready, get_stats, get_settings, set_settings, hooks_status, install_hooks, uninstall_hooks, open_settings])
+        .invoke_handler(tauri::generate_handler![window::list_monitors, get_snapshot, set_strip_width, focus_session, show_session_menu, show_card, hide_card, get_card, card_ready, get_stats, get_settings, set_settings, hooks_status, install_hooks, uninstall_hooks, open_settings])
         .setup(|app| {
             let cfg = config::load();
             let env = Arc::new(Mutex::new(SnapshotEnv::default()));
