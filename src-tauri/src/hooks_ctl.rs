@@ -23,7 +23,7 @@ impl HooksState {
 /// %USERPROFILE%\.claude\settings.json; CLAUDE_TASKBAR_SETTINGS overrides it (tests, dry runs).
 pub fn settings_path() -> PathBuf {
     if let Some(p) = std::env::var_os("CLAUDE_TASKBAR_SETTINGS") { return p.into(); }
-    PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()).join(".claude").join("settings.json")
+    crate::config::home().join(".claude").join("settings.json")
 }
 
 pub fn plan(cfg: &Config) -> InstallPlan {
@@ -167,6 +167,7 @@ pub fn apply_and_save(path: &Path, cfg: &mut Config, s: &config::Settings, save:
 
 /// Scriptable setup, usable when the widget cannot start.
 pub fn cli(args: &[String]) -> i32 {
+    #[cfg(windows)]
     unsafe { crate::win32::AttachConsole(0xFFFF_FFFF); } // print into the parent console, if any
     let enable = args.iter().any(|a| a == "--install-statusline");
     let disable = args.iter().any(|a| a == "--uninstall-statusline");
@@ -327,7 +328,8 @@ mod tests {
         let installed = read();
         let hooks = installed["hooks"].as_object().unwrap();
         assert_eq!(hooks.len(), 10);
-        let cmd = format!("{} --hook --codex", plan(&c).exe.display());
+        let exe = plan(&c).exe.display().to_string();
+        let cmd = if cfg!(windows) { format!("{exe} --hook --codex") } else { format!("\"{exe}\" --hook --codex") };
         for event in ["SessionStart","UserPromptSubmit","PreToolUse","PermissionRequest","PostToolUse","SubagentStart","SubagentStop","Stop","Interrupt","SessionEnd"] {
             assert_eq!(hooks[event].as_array().unwrap().last().unwrap(),
                 &json!({"hooks":[{"type":"command","command":cmd,"timeout":2}]}));

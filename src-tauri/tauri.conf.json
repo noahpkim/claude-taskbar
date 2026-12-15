@@ -6,6 +6,7 @@
   "build": { "frontendDist": "../ui/dist" },
   "app": {
     "withGlobalTauri": false,
+    "macOSPrivateApi": true,
     "windows": [{
       "label": "strip", "url": "index.html", "title": "claude-taskbar", "width": 360, "height": 48,
       "decorations": false, "transparent": true, "alwaysOnTop": true, "skipTaskbar": true,

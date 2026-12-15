@@ -27,7 +27,13 @@ pub fn log(msg: &str) {
 #[tauri::command]
 fn get_snapshot(s: State<Shared>) -> Option<Snapshot> { s.last.lock().unwrap().clone() }
 #[tauri::command]
-fn set_strip_width(app: tauri::AppHandle, width: u32) { window::set_width(&app, width) }
+fn set_strip_width(app: tauri::AppHandle, width: u32, left: Option<u32>) {
+    #[cfg(target_os = "macos")]
+    window::set_left(left.unwrap_or(0)); // the part of the strip that sits left of the notch
+    #[cfg(not(target_os = "macos"))]
+    let _ = left;
+    window::set_width(&app, width)
+}
 #[tauri::command]
 fn focus_session(s: State<Shared>, session_id: String) -> focus::FocusResult {
     let w = session_window(&s, &session_id);
@@ -46,14 +52,23 @@ fn session_window(s: &Shared, session_id: &str) -> Option<WindowRef> {
     w
 }
 
+#[cfg(target_os = "macos")]
+pub fn session_windows(app: &tauri::AppHandle) -> Vec<WindowRef> {
+    app.try_state::<Shared>().map(|s| s.core.windows.lock().unwrap().values().copied().collect()).unwrap_or_default()
+}
+
 fn jump_to_session(s: &Shared) {
     let id = s.last.lock().unwrap().as_ref()
         .and_then(|snap| crate::hotkey::pick(&snap.sessions)).map(str::to_owned);
     let Some(id) = id else { return };
     let w = session_window(s, &id);
     // A jump must never toggle the foreground terminal like a second click.
+    #[cfg(windows)]
     let fg = unsafe { crate::win32::GetForegroundWindow() };
+    #[cfg(not(windows))]
+    let fg = focus::foreground();
     if fg != 0 && w.is_some_and(|w| w.hwnd == fg as i64) { return; }
+    #[cfg(windows)]
     focus::foreground_changed(0); // forget the last click even if the widget has focus
     let r = focus::focus_session(w);
     log(&format!("Ctrl+Alt+J {id}: window={w:?} -> {r:?}"));
@@ -148,16 +163,24 @@ fn prompt_only_once_for_missing_hooks() {
 }
 
 pub fn run() {
-    if !crate::win32::single_instance() { return; } // already running: exit quietly
+    #[cfg(windows)]
+    use crate::win32::single_instance;
+    #[cfg(not(windows))]
+    use crate::proc::single_instance;
+    if !single_instance() { return; } // already running: exit quietly
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![window::list_monitors, get_snapshot, set_strip_width, focus_session, show_card, hide_card, get_card, card_ready, get_stats, get_settings, set_settings, hooks_status, install_hooks, uninstall_hooks, open_settings])
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory); // no Dock icon
             let cfg = config::load();
             let env = Arc::new(Mutex::new(SnapshotEnv::default()));
             let last: Arc<Mutex<Option<Snapshot>>> = Arc::new(Mutex::new(None));
             let (h, last2) = (app.handle().clone(), last.clone());
             let sink = Box::new(move |snap: Snapshot| {
                 *last2.lock().unwrap() = Some(snap.clone());
+                #[cfg(target_os = "macos")]
+                window::set_sessions(snap.sessions.len());
                 let _ = h.emit("snapshot", snap);
             });
             let core = core::spawn(sink, Box::new(crate::notify::handle), env.clone());

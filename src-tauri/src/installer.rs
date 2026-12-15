@@ -48,6 +48,8 @@ fn desired(event: &str, plan: &InstallPlan, source: Source) -> (Option<&'static 
     if source == Source::Codex || event == "SessionStart" {
         let exe = plan.exe.display().to_string();
         let cmd = match source {
+            // macOS: both run hooks through sh
+            Source::Codex if cfg!(not(windows)) => format!("\"{exe}\" --hook --codex"),
             // Codex runs hooks through PowerShell, where `"<path>" --args` is a parse error
             Source::Codex if exe.contains(' ') => format!("& \"{exe}\" --hook --codex"),
             Source::Codex => format!("{exe} --hook --codex"),
@@ -81,7 +83,8 @@ fn is_ours(h: &Value, source: Source) -> bool {
             let cmd = c.trim_end();
             let Some(exe) = cmd.strip_suffix(" --hook").or_else(|| cmd.strip_suffix(" --hook --codex")) else { return false };
             let file = exe.trim_start_matches("& ").trim_matches('"').rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase().replace('_', "-");
-            file == "claude-taskbar.exe" || file.strip_prefix("claude-taskbar-").and_then(|s| s.strip_suffix(".exe"))
+            let file = file.strip_suffix(".exe").unwrap_or(&file); // macOS binaries have no extension
+            file == "claude-taskbar" || file.strip_prefix("claude-taskbar-")
                 .is_some_and(|hash| hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
         }),
         _ => false,
@@ -421,6 +424,17 @@ mod tests {
         assert!(!super::is_ours(&foreign, super::Source::Claude));
     }
 
+    #[cfg(not(windows))]
+    #[test] fn codex_hook_command_is_quoted_for_sh_and_recognised() {
+        let plan = InstallPlan { port: 1, token: "t".into(), exe: "/Applications/My Apps/claude-taskbar.app/Contents/MacOS/claude-taskbar".into() };
+        for source in [Source::Claude, Source::Codex] {
+            let (_, h) = desired("SessionStart", &plan, source);
+            assert!(h["command"].as_str().unwrap().starts_with("\"/Applications/My Apps/"));
+            assert!(is_ours(&h, source));
+        }
+        assert!(!is_ours(&json!({"type":"command","command":"/usr/local/bin/other --hook"}), Source::Claude));
+    }
+    #[cfg(windows)]
     #[test] fn codex_hook_command_parses_in_powershell_and_old_form_is_still_ours() {
         let plan = |exe: &str| InstallPlan { port: 1, token: "t".into(), exe: exe.into() };
         let cmd = |exe: &str| desired("Stop", &plan(exe), Source::Codex).1["command"].as_str().unwrap().to_owned();

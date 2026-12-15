@@ -144,7 +144,7 @@ export function render(snap: Snapshot, root: HTMLElement, now = Date.now(), warn
   patch(meterEl, lay.hideMeter ? [] : meters);
   const heat = heatStep(snap.usage, warnPct), codexHeat = codex ? heatStep(codex, warnPct) : 0;
   const usagePct = Math.max(snap.usage.fiveHour?.pct ?? 0, snap.usage.sevenDay?.pct ?? 0);
-  const o = { accOn, usagePct, codexHeat, foldMinis: lay.foldMinis, dpr, now, hideTimer: lay.hideTimer };
+  const o = { accOn, usagePct, codexHeat, foldMinis: lay.foldMinis, dpr, now, hideTimer: lay.hideTimer || !!snap.dock?.notch };
   // a reaction is recorded even when not drawn, so it can't pop up later when the amber clears
   const react = (s: Slot) => { const k = activeReaction(seenReact, s.id, s.reaction, now); return k && !s.chip && !s.unseen ? k : null; };
   patch(agents, [

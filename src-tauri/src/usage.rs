@@ -24,7 +24,7 @@ struct Oauth {
 }
 
 pub fn credentials_path() -> PathBuf {
-    PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()).join(".claude").join(".credentials.json")
+    crate::config::home().join(".claude").join(".credentials.json")
 }
 
 pub struct Fail { pub reason: UsageReason, pub retry_after_s: Option<u64> }

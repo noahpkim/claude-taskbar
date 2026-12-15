@@ -68,3 +68,12 @@ html, body { background: transparent; overflow: hidden; user-select: none; curso
 /* floating panel: same content, rounded, with room to grab */
 #strip.float { background: var(--card); outline: 1px solid var(--card-edge); outline-offset: -1px; border-radius: 12px; box-shadow: var(--card-shadow); cursor: grab; }
 #strip.float :is(.ag, .use, .more) { cursor: default; }
+/* macOS: one black shape with the notch as its middle */
+#strip.notch { background: #000; gap: 0; padding: 0; height: var(--nh); border-radius: 0 0 10px 10px; }
+#strip.notch::before { content: ""; flex: none; width: var(--nw); }
+#strip.notch #agents { order: -1; padding: 0 8px; gap: 6px; }
+#strip.notch #meter { order: 1; padding: 0 8px; }
+#strip.notch .ag { height: 30px; }
+#strip.notch .use { height: 30px; }
+#strip.notch .use.d { height: 24px; }
+#strip.notch :is(.ag:not(.need, .error), .use:not(.d), .more).hov { background: var(--hover); }

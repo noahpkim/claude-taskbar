@@ -150,7 +150,8 @@ export function buildLayout(snap: Snapshot & { show?: Show }, prev: string[] = [
     const vis = all.filter(s => keep.includes(s));
     const slots: Slot[] = vis.map(s => ({ ...s, width: baseWidth(s, foldMinis) }));
     // c1: drop the whole caption row before folding minis. A wait timer owns that row.
-    if (step === 0 && measureName && slots.every(s => s.id && s.project && !waitLabel(s.waitingSinceMs, now)
+    if (step === 0 && measureName && !snap.dock?.notch && // a notch-high strip has no caption row
+       slots.every(s => s.id && s.project && !waitLabel(s.waitingSinceMs, now)
         && measureName(s.project) <= Math.max(58, s.width) - SLOT_PAD)) {
       for (const s of slots) { s.caption = s.project; s.width = Math.max(58, s.width); }
     }
