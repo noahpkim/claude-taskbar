@@ -186,12 +186,12 @@ describe('meter model', () => {
   const high = { ...codexUsage, fiveHour: at(95, 10).usage.fiveHour! };
   it('drops the reset before the waiting chip in Usage mode and keeps the selected meter style', () => {
     const s = stripSnapshot({ ...at(42), codexUsage: high, sessions: [snap.sessions[0]] }, 'usage');
-    const width = 12 + 76 + 16 + 28;
+    const width = 12 + 70 + 16 + 28;
     expect(buildLayout(s, [], undefined, {}, now)).toMatchObject({ width: width + RESET_CHIP, hideReset: false });
     expect(buildLayout({ ...s, budgetPx: width }, [], undefined, {}, now)).toMatchObject({
       width, hideReset: true, hideMeter: false, more: { count: 1, needsYou: 1 },
     });
-    expect(buildLayout(s, [], undefined, {}, now, 'c').width).toBe(12 + 70 + 16 + 28 + RESET_CHIP);
+    expect(buildLayout(s, [], undefined, {}, now, 'c').width).toBe(12 + 64 + 16 + 28 + RESET_CHIP);
   });
   it('reserves exactly the reset chip of the highest visible 5h window, Claude first on ties', () => {
     const width = (s: Snapshot) => buildLayout({ ...s, budgetPx: 1000 }, [], undefined, {}, now).width;

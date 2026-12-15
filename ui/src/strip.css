@@ -3,43 +3,41 @@
 html, body { background: transparent; overflow: hidden; user-select: none; cursor: default; }
 #strip { display: flex; align-items: center; height: 48px; padding: 0 min(6px, 10%); gap: 16px; overflow: hidden;
   font: 11px/1 var(--font); color: var(--text); }
+#strip:has(.ag) { gap: 10px; } /* 16px to Pip including slot padding and sprite inset */
 #meter, #agents { display: flex; align-items: center; }
 #agents { flex: none; gap: 10px; }
 #agents:empty { display: none; }
 #meter { gap: 8px; flex: none; }
 #meter:empty { display: none; }
 /* meter: a Readout, b Blocks, c Twin rings, d Split pill. Each provider shows its own number in its colour (the colour is the legend). */
-.use { display: flex; align-items: center; gap: 6px; white-space: nowrap; height: 36px; padding: 0 4px; border-radius: var(--r-1); font-size: 11px; font-variant-numeric: tabular-nums; flex: none; }
+.use { display: flex; align-items: center; gap: 8px; white-space: nowrap; height: 36px; border-radius: var(--r-1); font-size: 11px; font-variant-numeric: tabular-nums; flex: none; }
 .use:not(.d):hover { background: var(--hover); }
-.num { display: inline-flex; align-items: baseline; justify-content: flex-end; min-width: 26px; }
+.num { display: inline-flex; align-items: baseline; justify-content: flex-end; width: 28px; }
 .num b { font: 600 12px/1 var(--font); color: var(--text); }
 .num.claude b { color: var(--mk-claude); } .num.cx b { color: var(--mk-cx); }
 .num i { font: 600 9px/1 var(--font); font-style: normal; color: var(--text-2); margin-left: 1px; }
-.lanes { display: flex; flex-direction: column; gap: 5px; }
+.lanes { display: flex; flex-direction: column; gap: 5px; overflow: hidden; }
 .lanes .ln { display: flex; align-items: center; gap: 6px; }
 .bar { width: 36px; height: 3px; border-radius: 2px; background: var(--meter-track); overflow: hidden; }
 .bar b { display: block; height: 100%; border-radius: 2px; transition: width 200ms; }
 .bar.claude b, .blk.claude i.on { background: var(--mk-claude); } .bar.codex b, .blk.codex i.on { background: var(--mk-cx); }
 .blk { display: flex; gap: 1px; } .blk i { width: 4px; height: 6px; border-radius: 1px; background: var(--meter-track); }
-.rs { width: 44px; font-size: 10px; color: var(--text-2); }
+/* Compensate for the countdown's trailing glyph bearing at 200% DPI. */
+.rs { width: 36px; text-align: right; position: relative; left: .25px; font-size: 10px; color: var(--text-2); }
 .use.na .num b { color: var(--text-2); }
 .use.stale .rs, .ln.stale > *, .ring.stale { opacity: .6; }
-.use.d { height: 28px; padding: 0; border-radius: 14px; position: relative; isolation: isolate; gap: 0; }
-.use.d::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--pill-bg); box-shadow: inset 0 0 0 1px var(--pill-edge); transition: background 120ms; }
-.use.d:hover::before { background: var(--pill-bg-hover); } .use.d:active::before { background: var(--pill-bg-press); }
+.pill { display: flex; height: 28px; border-radius: 14px; background: var(--pill-bg); box-shadow: inset 0 0 0 1px var(--pill-edge); transition: background 120ms; }
+.use.d:hover .pill { background: var(--pill-bg-hover); } .use.d:active .pill { background: var(--pill-bg-press); }
 .use.d .ln { position: relative; display: flex; align-items: center; height: 100%; padding: 0 10px; }
 .use.d .ln + .ln { box-shadow: inset 1px 0 0 var(--pill-edge); }
-.use.d .num { min-width: 28px; justify-content: center; }
+.use.d .num { justify-content: center; }
 .use.d .bar { position: absolute; left: 8px; right: 8px; bottom: 5px; width: auto; height: 2px; }
-.use.d .rs { position: absolute; left: calc(100% + 8px); } /* sits beside the capsule; the strip reserves its width */
-.use.d:has(.rs) { margin-right: 52px; }
-.use.c { gap: 6px; }
 .ring { flex: none; }
 .ring circle { fill: none; stroke-width: 2.5; stroke-linecap: round; }
 .ring .tr { stroke: var(--meter-track); } .ring .fl { transition: stroke-dasharray 200ms; }
 .ring .fl.claude { stroke: var(--mk-claude); } .ring .fl.codex { stroke: var(--mk-cx); }
 .ring text { font: 600 10px var(--font); fill: var(--text); }
-@media (prefers-reduced-motion: reduce) { .bar b, .ring .fl, .use.d::before { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .bar b, .ring .fl, .pill { transition: none; } }
 .ag { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 44px; padding: 0 4px; border-radius: var(--r-1); position: relative; }
 .ag:hover { background: var(--hover); }
 .ag.need { --status: var(--warn); }
@@ -50,21 +48,17 @@ html, body { background: transparent; overflow: hidden; user-select: none; curso
 .state-badge { position: absolute; right: -4px; top: -4px; width: 12px; height: 12px; border-radius: 2px;
   background: var(--status); fill: var(--bar); shape-rendering: crispEdges; pointer-events: none; }
 .state-badge + .dot { left: -3px; right: auto; }
-.row1 { display: flex; align-items: center; gap: 2px; height: 24px; }
-.minis:has(> :only-child) { grid-template-columns: 14px; }
-.minis { display: grid; grid-template-columns: repeat(2, 14px); grid-auto-rows: 12px; }
+.row1 { display: flex; align-items: flex-end; gap: 2px; width: 100%; height: 24px; }
+.minis { display: flex; align-items: flex-end; }
 .pw { position: relative; width: 24px; height: 24px; display: grid; place-items: center; }
 .ov { position: absolute; }
 .dot { position: absolute; right: -3px; top: -2px; width: 6px; height: 6px; border-radius: 50%; background: var(--chip-bg); box-shadow: 0 0 0 1px var(--chip-fg); }
-.badge { display: flex; align-items: center; gap: 1px; height: 14px; padding: 0 3px 0 0; border-radius: var(--r-1); background: var(--hover); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.badge { flex: 1; display: flex; align-items: center; gap: 1px; height: 14px; padding: 0 3px 0 0; border-radius: var(--r-1); background: var(--hover); color: var(--text-2); font-variant-numeric: tabular-nums; }
 .more { width: 28px; height: 20px; border-radius: var(--r-1); background: var(--hover); display: grid; place-items: center; font-weight: 600; font-variant-numeric: tabular-nums; }
 .more.need { background: var(--chip-bg); color: var(--chip-fg); box-shadow: 0 0 0 1px var(--chip-edge); }
-.mw { position: relative; display: block; width: 14px; height: 14px; }
-.mw .ov { top: 0; left: 0; }
 .more { cursor: pointer; }
 .more:hover { filter: brightness(1.15); }
-.caption, .wt { margin-top: 2px; white-space: nowrap; color: var(--text-2); }
-.wt { font-variant-numeric: tabular-nums; color: var(--warn); }
+.wt { margin-top: 2px; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--warn); }
 /* floating panel: same content, rounded, with room to grab */
 #strip.float { background: var(--card); outline: 1px solid var(--card-edge); outline-offset: -1px; border-radius: 12px; box-shadow: var(--card-shadow); cursor: grab; }
 #strip.float :is(.ag, .use, .more) { cursor: default; }

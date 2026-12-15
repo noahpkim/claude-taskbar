@@ -1,12 +1,11 @@
-// Pure layout: urgency order, stable slots, 5-slot cut, "+N", collapse order (c1..c4).
+// Pure layout: urgency order, stable slots, 5-slot cut, "+N", collapse order.
 import { meterWindows } from './usage';
 import { ctxStage } from './heat';
-import { waitLabel } from './reactions';
 import type { AgentState, MeterStyle, SessionView, Show, Snapshot, SubagentView } from './contract';
 
 export const MAX_SLOTS = 5;
 export type MiniKind = 'asleep' | 'working' | 'thinking' | 'needs-permission' | 'done';
-export interface Slot { source: SessionView['source']; id: string; project: string; caption?: string; acc: number; ctx: number; bat: 0 | 1 | 2 | 3; hot: boolean; state: AgentState; chip: boolean; amber: boolean; minis: SubagentView[]; miniCount: number; childDot: boolean; sweat: boolean; unseen: boolean; waitingSinceMs: number | null; reaction: SessionView['reaction']; width: number }
+export interface Slot { source: SessionView['source']; id: string; acc: number; ctx: number; bat: 0 | 1 | 2 | 3; hot: boolean; state: AgentState; chip: boolean; amber: boolean; minis: SubagentView[]; miniCount: number; childDot: boolean; sweat: boolean; unseen: boolean; waitingSinceMs: number | null; reaction: SessionView['reaction']; width: number }
 export interface Layout {
   slots: Slot[]; more: { count: number; needsYou: number } | null; hideMeter: boolean;
   showCodex: boolean; foldMinis: boolean; hideReset: boolean; hideTimer: boolean; meterOnly: boolean; width: number; accs: Map<string, number>;
@@ -29,14 +28,24 @@ export function order(sessions: SessionView[], prev: string[] = []): SessionView
 }
 
 /** Readout and Blocks stack one row per provider; Rings and Pill sit side by side. Matches strip.css. */
-export const RESET_CHIP = 52;
+export const RESET_CHIP = 44;
 export function meterWidth(style: MeterStyle, codex: boolean, reset: boolean): number {
-  const base = { a: 76, b: 89, c: codex ? 70 : 36, d: codex ? 96 : 48 }[style];
+  const base = { a: 70, b: 83, c: codex ? 64 : 28, d: codex ? 96 : 48 }[style];
   return base + (reset ? RESET_CHIP : 0);
 }
-const PAD = 12, GAP = 16, SLOT_GAP = 10, MORE = 28, BADGE = 24, SLOT_PAD = 8, MINI_GAP = 2;
-/** A single subagent always shows its own mini; the count badge is for two or more. */
-export const folds = (miniCount: number, foldMinis: boolean) => foldMinis && miniCount >= 2;
+const PAD = 12, GAP = 16, SLOT_GAP = 10, MORE = 28, SLOT_PAD = 8, MINI_GAP = 2;
+const PIP_INSET = SLOT_PAD / 2 + 2; // transparent edge of the usual 24px poses
+
+export function miniSize(a: SubagentView, parent: Slot['source']) {
+  if (parent === 'codex' || a.type.startsWith('gpt')) return 14;
+  const model = a.model?.toLowerCase().split(/[^a-z]+/);
+  return model?.includes('haiku') ? 10 : model?.includes('opus') ? 18 : 14;
+}
+
+const minisWidth = (s: Slot) => s.minis.reduce((w, a) => w + miniSize(a, s.source), 0);
+const badgeWidth = (count: number) => 18 + 7 * String(count).length; // sprite, gap, padding and tabular digits
+/** A pair of small minis can be narrower than its badge. */
+export const folds = (s: Slot, foldMinis: boolean) => foldMinis && s.miniCount >= 2 && minisWidth(s) > badgeWidth(s.miniCount);
 
 // order from design/sprites/accessories.json (overlay files in sprites/acc/<name>-<state>.png)
 export const ACCESSORIES = ['cap', 'headphones', 'glasses', 'bow', 'beanie', 'crown', 'partyhat', 'propeller', 'chefhat', 'catears', 'flower', 'bandana'] as const;
@@ -70,10 +79,9 @@ export function assignAccessories(sessions: SessionView[], prev: Map<string, num
   return out;
 }
 
-function baseWidth(s: { id: string; miniCount: number }, foldMinis: boolean) {
-  if (!s.id) return 24 + SLOT_PAD; // empty state: sprite only
-  const minis = s.miniCount === 0 ? 0 : MINI_GAP + (folds(s.miniCount, foldMinis) ? BADGE : s.miniCount === 1 ? 14 : 28);
-  return SLOT_PAD + 24 + minis;
+function baseWidth(s: Slot, foldMinis: boolean) {
+  const minis = folds(s, foldMinis) ? badgeWidth(s.miniCount) : minisWidth(s);
+  return SLOT_PAD + 24 + (minis ? MINI_GAP + minis : 0);
 }
 
 /** Hover card height in px, measured from the rendered card (the window is sized from this; the card page is fixed-width). */
@@ -110,7 +118,7 @@ export function stripSnapshot(snap: Snapshot, show: Show = 'both') {
   return { ...snap, show, sessions: show === 'usage' ? snap.sessions.filter(needsYou) : snap.sessions };
 }
 
-export function buildLayout(snap: Snapshot & { show?: Show }, prev: string[] = [], prevAcc?: Map<string, number>, overrides: Record<string, string> = {}, now = Date.now(), style: MeterStyle = 'a', measureName?: (name: string) => number): Layout {
+export function buildLayout(snap: Snapshot & { show?: Show }, prev: string[] = [], prevAcc?: Map<string, number>, overrides: Record<string, string> = {}, now = Date.now(), style: MeterStyle = 'a'): Layout {
   const { codex, reset } = meterWindows(snap, now);
   const notch = !!snap.dock?.notch; // menu bar icons sit right beside the notch: the reset time stays in the popover
   const meterW = (hideReset: boolean) => meterWidth(style, !!codex, !!reset && !hideReset);
@@ -128,36 +136,30 @@ export function buildLayout(snap: Snapshot & { show?: Show }, prev: string[] = [
   const sorted = order(snap.sessions, prev);
   const accs = assignAccessories(snap.sessions, prevAcc, overrides);
   const toSlot = (s: SessionView): Slot => ({
-    source: s.source, id: s.id, project: s.project, acc: accs.get(s.project) ?? 0, ctx: ctxStage(s.contextPct), bat: batStage(s.contextPct), hot: s.burnHot, state: s.state, chip: s.state === 'needs-permission',
+    source: s.source, id: s.id, acc: accs.get(s.project) ?? 0, ctx: ctxStage(s.contextPct), bat: batStage(s.contextPct), hot: s.burnHot, state: s.state, chip: s.state === 'needs-permission',
     amber: needsYou(s),
     minis: s.subagents.slice(0, 4), miniCount: s.subagents.length,
     childDot: s.childNeedsYou && s.state !== 'needs-permission',
     sweat: snap.sweat && ['typing', 'searching', 'running', 'thinking'].includes(s.state),
     unseen: s.unseenDone && (s.state === 'done' || s.state === 'asleep'), waitingSinceMs: s.state === 'needs-permission' ? s.waitingSinceMs : null, reaction: s.reaction, width: 32,
   });
-  const empty: Slot = { source: 'claude', id: '', project: '', acc: 0, ctx: 0, bat: 0, hot: false, state: 'asleep', chip: false, amber: false, minis: [], miniCount: 0, childDot: false, sweat: false, unseen: false, waitingSinceMs: null, reaction: null, width: 32 };
+  const empty: Slot = { source: 'claude', id: '', acc: 0, ctx: 0, bat: 0, hot: false, state: 'asleep', chip: false, amber: false, minis: [], miniCount: 0, childDot: false, sweat: false, unseen: false, waitingSinceMs: null, reaction: null, width: 32 };
   const all = sorted.length ? sorted.map(toSlot) : [empty];
-  const lastMeterStep = 3;
+  const lastMeterStep = 2;
   const waiting = all.filter(s => s.amber).length;
   const urg = (s: Slot) => (s.amber ? -1 : RANK[s.state]);
   const priority = [...all].sort((a, b) => urg(a) - urg(b));
   let shown = Math.min(notch ? 1 : MAX_SLOTS, all.length); // notch: the most urgent session; hovering lists the rest
   for (let step = 0; ; step++) {
-    const foldMinis = step >= 2, hideReset = notch || step >= 3;
+    const foldMinis = step >= 1, hideReset = notch || step >= 2;
     const showCodex = !!codex;
-    if (step > lastMeterStep) shown--; // c4: fold lowest urgency into +N
+    if (step > lastMeterStep) shown--; // fold lowest urgency into +N
     // Urgency chooses the visible sessions, but they keep their stable order.
     const keep = priority.slice(0, shown);
     const vis = all.filter(s => keep.includes(s));
     const slots: Slot[] = vis.map(s => ({ ...s, width: baseWidth(s, foldMinis) }));
-    // c1: drop the whole caption row before folding minis. A wait timer owns that row.
-    if (step === 0 && measureName && !notch && // a notch-high strip has no caption row
-       slots.every(s => s.id && s.project && !waitLabel(s.waitingSinceMs, now)
-        && measureName(s.project) <= Math.max(58, s.width) - SLOT_PAD)) {
-      for (const s of slots) { s.caption = s.project; s.width = Math.max(58, s.width); }
-    }
     const more = shown < all.length ? { count: all.length - shown, needsYou: Math.max(0, waiting - shown) } : null;
-    const meterSpace = hideMeter ? 0 : meterW(hideReset) + GAP;
+    const meterSpace = hideMeter ? 0 : meterW(hideReset) + GAP - PIP_INSET;
     const contentWidth = PAD + meterSpace + slots.reduce((w, s) => w + s.width, 0) + SLOT_GAP * (shown - 1);
     const width = contentWidth + (more ? SLOT_GAP + MORE : 0);
     const layout = { showCodex, slots, more, foldMinis, hideReset, hideTimer: hideReset, meterOnly: false, hideMeter, width, accs };

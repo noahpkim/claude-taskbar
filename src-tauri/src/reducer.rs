@@ -210,6 +210,21 @@ fn gpt_job(source: Source, ty: &str) -> bool {
     source == Source::Claude && ty.starts_with("gpt")
 }
 
+fn start_subagent(s: &mut Session, id: &str, ty: String, now: u64) {
+    let q = &mut s.spawn_queue;
+    let (label, model) = if gpt_job(s.source, &ty) {
+        (None, None)
+    } else if q.is_empty() {
+        (None, s.model.clone())
+    } else {
+        let i = q.iter().position(|(t, _, _)| *t == ty).unwrap_or(0);
+        let (_, desc, model) = q.remove(i);
+        ((!desc.is_empty()).then_some(desc), model.or_else(|| s.model.clone()))
+    };
+    s.subagents.push(Subagent { id: id.to_owned(), agent_type: ty, state: Thinking, tool: None,
+        open_tools: vec![], started_ms: now, last_event_ms: now, pending: None, label, model });
+}
+
 fn hook(st: &mut State, h: Hook, now: u64) -> Vec<Effect> {
     st.ended.retain(|(_, t)| now.saturating_sub(*t) < ENDED_MEMORY_MS);
     if matches!(h.event, H::SessionEnd | H::UserPromptSubmit) || (h.event == H::SessionStart && h.startup_or_resume) {
@@ -270,11 +285,9 @@ fn hook(st: &mut State, h: Hook, now: u64) -> Vec<Effect> {
     if h.event == H::PreToolUse && h.agent_id.is_none() && matches!(h.tool_name.as_deref(), Some("Agent" | "Task")) {
         let i = h.tool_input.as_ref();
         let get = |k| i.and_then(|v| v[k].as_str()).unwrap_or_default().trim().to_owned();
-        let desc = get("description");
-        if !desc.is_empty() {
-            if s.spawn_queue.len() >= 16 { s.spawn_queue.remove(0); }
-            s.spawn_queue.push((get("subagent_type"), desc));
-        }
+        let model = get("model");
+        if s.spawn_queue.len() >= 16 { s.spawn_queue.remove(0); }
+        s.spawn_queue.push((get("subagent_type"), get("description"), (!model.is_empty()).then_some(model)));
     }
 
     match h.event {
@@ -290,14 +303,7 @@ fn hook(st: &mut State, h: Hook, now: u64) -> Vec<Effect> {
         }
         H::SubagentStart => if let Some(id) = &h.agent_id {
             if !s.subagents.iter().any(|a| &a.id == id) {
-                let ty = h.agent_type.clone().unwrap_or_default();
-                let q = &mut s.spawn_queue;
-                let label = if q.is_empty() || gpt_job(s.source, &ty) { None } else {
-                    let i = q.iter().position(|(t, _)| *t == ty).unwrap_or(0);
-                    Some(q.remove(i).1)
-                };
-                s.subagents.push(Subagent { id: id.clone(), agent_type: ty,
-                    state: Thinking, tool: None, open_tools: vec![], started_ms: now, last_event_ms: now, pending: None, label });
+                start_subagent(s, id, h.agent_type.clone().unwrap_or_default(), now);
             }
         },
         H::SubagentStop => if let Some(id) = &h.agent_id { s.subagents.retain(|a| &a.id != id); },
@@ -330,8 +336,7 @@ fn hook(st: &mut State, h: Hook, now: u64) -> Vec<Effect> {
                     let mut i = s.subagents.iter().position(|a| &a.id == id);
                     // shortcut: events of an unknown subagent only create it when they are activity, so amber is never missed
                     if i.is_none() && matches!(h.event, H::PreToolUse | H::PermissionRequest) {
-                        s.subagents.push(Subagent { id: id.clone(), agent_type: h.agent_type.clone().unwrap_or_default(),
-                            state: Thinking, tool: None, open_tools: vec![], started_ms: now, last_event_ms: now, pending: None, label: None });
+                        start_subagent(s, id, h.agent_type.clone().unwrap_or_default(), now);
                         i = Some(s.subagents.len() - 1);
                     }
                     i.and_then(|i| {
@@ -513,6 +518,13 @@ fn reduce_input(state: &mut State, input: Input, now_ms: u64) -> Vec<Effect> {
                 let model = &v["model"];
                 if let Some(name) = model["id"].as_str().or(model["display_name"].as_str()).or(model.as_str()) {
                     s.model = Some(name.to_owned());
+                    // The first status line can arrive after a child starts.
+                    for a in &mut s.subagents {
+                        if a.model.is_none() && !gpt_job(s.source, &a.agent_type) {
+                            a.model = s.model.clone();
+                            changed = true;
+                        }
+                    }
                 }
             }
             if let Some(u) = crate::usage::statusline_view(&state.usage, &v, now_ms) {
@@ -580,7 +592,7 @@ fn session_view(s: &Session) -> SessionView {
         }).flatten(),
         burn_share: None, burn_hot: false, cache_hit_pct: s.metrics.and_then(|m| m.cache_hit_pct),
         subagents: s.subagents.iter().map(|a| SubagentView { id: a.id.clone(), kind: a.agent_type.clone(),
-            state: a.state, tool: a.tool.clone(), started_at_ms: a.started_ms, label: a.label.clone() }).collect(),
+            state: a.state, tool: a.tool.clone(), started_at_ms: a.started_ms, label: a.label.clone(), model: a.model.clone() }).collect(),
     }
 }
 
@@ -1184,6 +1196,24 @@ mod tests {
         plain(&mut st, "UserPromptSubmit", 100);
         at(&mut st, 1_500);
         assert_eq!(sess(&st, "s1").own, Thinking);
+    }
+    #[test] fn subagent_models_follow_the_spawn_even_without_a_description() {
+        let mut st = started();
+        pre(&mut st, "Agent", "a", json!({"subagent_type":"Explore","model":"haiku"}), 2);
+        pre(&mut st, "Task", "b", json!({"subagent_type":"Plan","description":"Plan changes","model":"sonnet"}), 3);
+        pre(&mut st, "Agent", "c", json!({"subagent_type":"Explore"}), 4);
+        for (id, ty) in [("0", "gpt:worker"), ("1", "Plan"), ("2", "Explore"), ("3", "Explore")] {
+            ev(&mut st, json!({"hook_event_name":"SubagentStart","session_id":"s1","agent_id":id,"agent_type":ty}), 5);
+        }
+        let fx = reduce(&mut st, Input::StatusLine(json!({"session_id":"s1","model":{"id":"claude-opus-4-6"}})), 6);
+        assert!(matches!(fx.as_slice(), [Effect::Changed]));
+        ev(&mut st, json!({"hook_event_name":"PreToolUse","session_id":"s1","agent_id":"4","tool_name":"Read"}), 7);
+        let snap = snapshot(&st, 8, &SnapshotEnv::default());
+        let subs = &snap.sessions[0].subagents;
+        assert_eq!(subs.iter().map(|a| a.model.as_deref()).collect::<Vec<_>>(),
+            [None, Some("sonnet"), Some("haiku"), Some("claude-opus-4-6"), Some("claude-opus-4-6")]);
+        assert_eq!(subs[1].label.as_deref(), Some("Plan changes"));
+        assert_eq!(subs[2].label, None);
     }
     #[test] fn subagents_get_the_description_their_parent_spawned_them_with() {
         let mut st = started();

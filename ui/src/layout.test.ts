@@ -48,7 +48,7 @@ describe('fixture decode', () => {
   it('parses and renders one slot per session with the amber chip', () => {
     const l = buildLayout(snap);
     expect(l.slots).toHaveLength(snap.sessions.length);
-    expect(l.slots[0]).toMatchObject({ id: snap.sessions[0].id, project: 'api-server', state: 'needs-permission', chip: true });
+    expect(l.slots[0]).toMatchObject({ id: snap.sessions[0].id, state: 'needs-permission', chip: true });
     expect(l.slots[0].minis).toEqual(snap.sessions[0].subagents);
     expect(l.more).toBeNull();
   });
@@ -80,7 +80,7 @@ describe('accessories', () => {
     const one = { id: 'x', type: 't', state: 'running' as AgentState, tool: null, startedAtMs: 0, label: null };
     const l = buildLayout(withSessions([sess('a', 'typing', 0, [one, { ...one, id: 'y' }]), sess('b', 'thinking')]));
     expect(l.slots.map(s => s.width)).toEqual([8 + 24 + 2 + 28, 8 + 24]);
-    expect(l.width).toBe(12 + 76 + 16 + 62 + 10 + 32);
+    expect(l.width).toBe(12 + 70 + 10 + 62 + 10 + 32);
   });
 });
 
@@ -91,11 +91,11 @@ describe('Show', () => {
   it('defaults to Both and reserves the gap only between visible groups', () => {
     const s = withSessions([busy]);
     expect(buildLayout(stripSnapshot(s, 'both'))).toEqual(buildLayout(s));
-    expect(buildLayout(stripSnapshot(s))).toMatchObject({ width: 12 + 76 + 16 + 32, hideMeter: false });
+    expect(buildLayout(stripSnapshot(s))).toMatchObject({ width: 12 + 70 + 10 + 32, hideMeter: false });
     expect(buildLayout(stripSnapshot(s, 'pips'))).toMatchObject({ width: 12 + 32, hideMeter: true, slots: [{ id: 'busy' }] });
     for (const sessions of [[], [busy]]) {
       expect(buildLayout({ ...withSessions(sessions), show: 'usage' })).toMatchObject({
-        width: 12 + 76, slots: [], more: null, meterOnly: true, hideMeter: false,
+        width: 12 + 70, slots: [], more: null, meterOnly: true, hideMeter: false,
       });
     }
   });
@@ -103,9 +103,9 @@ describe('Show', () => {
     const s = stripSnapshot(withSessions([busy, waiting, child]), 'usage');
     expect(s.sessions.map(x => x.id)).toEqual(['wait', 'child']);
     expect(buildLayout(s)).toMatchObject({
-      width: 12 + 76 + 16 + 28, slots: [], more: { count: 2, needsYou: 2 }, meterOnly: false, hideMeter: false,
+      width: 12 + 70 + 16 + 28, slots: [], more: { count: 2, needsYou: 2 }, meterOnly: false, hideMeter: false,
     });
-    expect(buildLayout({ ...s, budgetPx: 131 })).toMatchObject({ width: 12 + 28, hideMeter: true, more: { needsYou: 2 } });
+    expect(buildLayout({ ...s, budgetPx: 125 })).toMatchObject({ width: 12 + 28, hideMeter: true, more: { needsYou: 2 } });
   });
   it('never falls back to a meter in Pips mode, even below a single slot', () => {
     const l = buildLayout(stripSnapshot(withSessions([busy], 40), 'pips'));
@@ -116,10 +116,11 @@ describe('Show', () => {
 describe('layout', () => {
   it('a single subagent keeps its mini when minis fold; two or more fold into a badge', () => {
     const one = { id: 'x', type: 't', state: 'running' as AgentState, tool: null, startedAtMs: 0, label: null };
-    expect(folds(1, true)).toBe(false);
-    expect(folds(2, true)).toBe(true);
-    expect(folds(2, false)).toBe(false);
-    expect(buildLayout(withSessions([sess('a', 'typing', 0, [one])], 300)).slots[0].miniCount).toBe(1);
+    const [single, pair] = buildLayout(withSessions([sess('a', 'typing', 0, [one]), sess('b', 'typing', 0, [one, one])])).slots;
+    expect(folds(single, true)).toBe(false);
+    expect(folds(pair, true)).toBe(true);
+    expect(folds(pair, false)).toBe(false);
+    expect(single.miniCount).toBe(1);
   });
   it('keeps slots where they were regardless of state; new sessions join on the right by start time', () => {
     const at = (s: SessionView, t: number) => ({ ...s, startedAtMs: t });
@@ -146,70 +147,72 @@ describe('layout', () => {
     expect(L.hideMeter).toBe(noMeter);
     expect(L.more).toEqual({ count: 6 - visible, needsYou: 6 - visible });
   });
-  it('collapses c1..c4 in order as the budget shrinks', () => {
+  it('folds minis before sessions as the budget shrinks', () => {
     const one = { id: 'x', type: 't', state: 'running' as AgentState, tool: null, startedAtMs: 0, label: null };
     const sub = [one, { ...one, id: 'y' }];
     const ss = ['a', 'b', 'c', 'd', 'e'].map(i => sess(i, 'typing', 0, sub));
     const L = (b: number) => buildLayout(withSessions(ss, b));
     expect(L(1000)).toMatchObject({ foldMinis: false, hideReset: false });
-    expect(L(450)).toMatchObject({ foldMinis: true });
-    expect(L(450).slots).toHaveLength(5);
+    expect(L(440)).toMatchObject({ foldMinis: true });
+    expect(L(440).slots).toHaveLength(5);
     const tiny = L(250);
     expect(tiny.slots.length).toBeLessThan(5);
     expect(tiny.more).not.toBeNull();
   });
   it('shows one sleeping placeholder with zero sessions', () => {
-    expect(buildLayout(withSessions([])).slots[0]).toMatchObject({ id: '', project: '', state: 'asleep' });
+    expect(buildLayout(withSessions([])).slots[0]).toMatchObject({ id: '', state: 'asleep' });
   });
 });
 
-describe('name captions', () => {
-  const captions = (sessions: SessionView[], budget = 440) =>
-    buildLayout(withSessions(sessions, budget), [], undefined, {}, 60_000, 'a',
-      name => name === 'wide' ? 50.1 : 50);
-  const short = sess('api', 'typing');
-  it('shows only whole names, including exact fits, or hides the entire row', () => {
-    expect(captions([short]).slots[0].caption).toBe('api');
-    expect(captions([short, sess('wide', 'typing')]).slots.map(s => s.caption)).toEqual([undefined, undefined]);
+describe('strip groups', () => {
+  it('keeps the same compact width for short and long project names and the placeholder', () => {
+    for (const sessions of [[], [sess('api', 'typing')], [sess('a very long project name', 'typing')]]) {
+      const l = buildLayout(withSessions(sessions, 124));
+      expect(l.slots[0]).toMatchObject({ width: 32 });
+      expect(l).toMatchObject({ foldMinis: false, hideReset: false, width: 124 });
+    }
   });
-  it('leaves the sleeping placeholder and the permission timer free of captions', () => {
-    expect(captions([]).slots[0].caption).toBeUndefined();
-    expect(captions([{ ...sess('api', 'needs-permission'), waitingSinceMs: 0 }]).slots[0].caption).toBeUndefined();
-  });
-  it('drops names at c1 before folding minis or hiding the reset', () => {
-    const l = captions([short], 12 + 76 + 16 + 58 - 1);
-    expect(l.slots[0].caption).toBeUndefined();
-    expect(l).toMatchObject({ foldMinis: false, hideReset: false });
+  it('fits mixed sizes in one row and budgets the whole folded count', () => {
+    const group = (models: string[], budget: number) => buildLayout(withSessions([sess('a', 'typing', 0,
+      models.map((model, i) => ({ ...snap.sessions[0].subagents[0], id: String(i), model })))], budget));
+    const mixed = ['haiku', 'sonnet', 'opus'];
+    expect(group(mixed, 168)).toMatchObject({ foldMinis: false, width: 168, slots: [{ width: 76 }] });
+    expect(group(mixed, 167)).toMatchObject({ foldMinis: true, width: 151, slots: [{ width: 59 }] });
+    expect(group(Array(12).fill('opus'), 158)).toMatchObject({ foldMinis: true, width: 158, slots: [{ miniCount: 12, width: 66 }] });
+    expect(group(['opus'], 144).slots[0].width).toBe(52);
+    expect(folds(group(['haiku', 'haiku'], 146).slots[0], true)).toBe(false);
   });
 });
 
 describe('shrink ladder', () => {
   const three = ['a', 'b', 'c'].map(id => sess(id, 'typing'));
   const at = (budgetPx: number) => buildLayout(withSessions(three, budgetPx));
-  it.each([['a', 76, 76], ['b', 89, 89], ['c', 36, 70], ['d', 48, 96]] as const)('only reserves a second lane in %s when Codex is recent', (style, single, paired) => {
+  it.each([['a', 70, 70], ['b', 83, 83], ['c', 28, 64], ['d', 48, 96]] as const)('only reserves a second lane in %s when Codex is recent', (style, single, paired) => {
     expect(meterWidth(style, false, false)).toBe(single);
     expect(meterWidth(style, true, false)).toBe(paired);
+    expect(meterWidth(style, false, true)).toBe(single + 44);
+    expect(meterWidth(style, true, true)).toBe(paired + 44);
   });
   it('the reset chip only costs width from 70% and is the first thing dropped', () => {
     const hot = { ...withSessions(three, 1000), usage: { ...snap.usage, fiveHour: { ...snap.usage.fiveHour!, pct: 80, resetsAtMs: Date.now() + 3600_000 } } };
     expect(buildLayout(hot).width - buildLayout({ ...hot, budgetPx: 1000, usage: snap.usage }).width).toBe(RESET_CHIP);
-    expect(buildLayout({ ...hot, budgetPx: 220 + RESET_CHIP - 1 }).hideReset).toBe(true);
+    expect(buildLayout({ ...hot, budgetPx: 208 + RESET_CHIP - 1 }).hideReset).toBe(true);
   });
   it('never exceeds the budget, from full down to meter only', () => {
     for (let b = 0; b <= 440; b++) expect(at(b).width).toBeLessThanOrEqual(b);
   });
   it.each([
     // budget, visible Pips, hidden count on chip, compact meter
-    [220, 3, null, false],
-    [219, 2, 1, true],
-    [216, 2, 1, true],
-    [215, 1, 2, true],
-    [174, 1, 2, true],
-    [173, 1, null, true],
-    [136, 1, null, true],
-    [135, 0, null, false],
-    [88, 0, null, false],
-    [87, 0, null, true],
+    [208, 3, null, false],
+    [207, 2, 1, true],
+    [204, 2, 1, true],
+    [203, 1, 2, true],
+    [162, 1, 2, true],
+    [161, 1, null, true],
+    [124, 1, null, true],
+    [123, 0, null, false],
+    [82, 0, null, false],
+    [81, 0, null, true],
   ] as const)('fits the correct step at %i px', (budget, visible, count, compact) => {
     const l = at(budget);
     expect(l.slots).toHaveLength(visible);
@@ -219,8 +222,8 @@ describe('shrink ladder', () => {
   });
   it('counts the mini on the last Pip before switching to meter only', () => {
     const busy = { ...snap.sessions[0], state: 'typing' as AgentState };
-    expect(buildLayout(withSessions([busy], 152)).slots).toHaveLength(1);
-    expect(buildLayout(withSessions([busy], 151)).meterOnly).toBe(true);
+    expect(buildLayout(withSessions([busy], 140)).slots).toHaveLength(1);
+    expect(buildLayout(withSessions([busy], 139)).meterOnly).toBe(true);
   });
   it('a lone waiting session outlives the meter', () => {
     const l = buildLayout(withSessions([{ ...snap.sessions[0], state: 'needs-permission' }], 60));
@@ -249,10 +252,10 @@ describe('decoration rule: one per sprite, flame > accessory > pack, none while 
   });
 });
 
-it('keeps the notch strip narrow: no reset time, no captions', () => {
+it('keeps the notch strip narrow: no reset time, one Pip', () => {
   const s = withSessions([sess('a', 'typing'), sess('b', 'needs-permission'), sess('c', 'done')], 300);
-  const lay = buildLayout({ ...s, dock: { edge: 'top', side: 'left', notch: [209, 38] } }, [], undefined, {}, s.usage.fetchedAtMs ?? 0, 'a', () => 10);
+  const lay = buildLayout({ ...s, dock: { edge: 'top', side: 'left', notch: [209, 38] } }, [], undefined, {}, s.usage.fetchedAtMs ?? 0, 'a');
   expect(lay.hideReset).toBe(true);
-  expect(lay.slots.map(x => [x.id, x.caption])).toEqual([['b', undefined]]); // the one that needs you
+  expect(lay.slots.map(x => x.id)).toEqual(['b']); // the one that needs you
   expect(lay.more?.count).toBe(2);
 });

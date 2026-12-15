@@ -29,9 +29,25 @@ it.each([
   }
 });
 
+it('never prints the project name under a Pip', () => {
+  for (const state of ['typing', 'needs-permission'] as const) {
+    expect(slotHtml(slot(state), options)).not.toMatch(/caption|api-server/);
+  }
+});
+
+it.each([1, 2])('sizes strip minis by model at %ix and keeps GPT and unknown models medium', dpr => {
+  const s = slot('typing');
+  const minis = ['haiku', 'sonnet', 'claude-opus-4-6', 'unknown'].map(model => ({ ...s.minis[0], model }));
+  const sizes = (overrides: Partial<Slot>) => slotHtml({ ...s, minis, miniCount: 4, ...overrides }, { ...options, dpr })
+    .split('class="minis"')[1].match(/--px:\d+px/g);
+  expect(sizes({})).toEqual(['--px:10px', '--px:14px', '--px:18px', '--px:14px']);
+  expect(sizes({ source: 'codex' })).toEqual(Array(4).fill('--px:14px'));
+  expect(sizes({ minis: [{ ...minis[2], type: 'gpt:worker' }] })).toEqual(['--px:14px']);
+});
+
 it('keeps the timer, child alert and unread sign alongside state badges', () => {
   const s = slot('needs-permission');
-  const folded = slotHtml({ ...s, miniCount: 2 }, { ...options, foldMinis: true });
+  const folded = slotHtml({ ...s, minis: [...s.minis, ...s.minis], miniCount: 2 }, { ...options, foldMinis: true });
   expect(folded).toContain('>1m<');
   expect(folded).toContain('sprites/mini-working.png');
   expect(slotHtml(slot('error', { childDot: true }), options)).toContain('class="dot"');

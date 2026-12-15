@@ -149,7 +149,7 @@ pub struct Subagent {
     pub id: String, pub agent_type: String, pub state: AgentState, pub tool: Option<ToolView>,
     pub open_tools: Vec<OpenTool>,
     pub started_ms: u64, pub last_event_ms: u64, pub pending: Option<Pending>,
-    pub label: Option<String>,
+    pub label: Option<String>, pub model: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -166,8 +166,8 @@ pub struct Session {
     /// a turn finished and the user has not looked at the session's window since
     pub unseen_done: bool,
     pub reaction: Option<Reaction>,
-    /// (subagent_type, description) from the parent's spawn calls, waiting for their SubagentStart (FIFO)
-    pub spawn_queue: Vec<(String, String)>,
+    /// (subagent_type, description, model) from the parent's spawn calls, waiting for SubagentStart (FIFO)
+    pub spawn_queue: Vec<(String, String, Option<String>)>,
 }
 
 impl Session {
@@ -332,6 +332,8 @@ pub struct SubagentView {
     /// the task description the parent gave this subagent
     #[serde(default)]
     pub label: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]

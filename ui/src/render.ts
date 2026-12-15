@@ -1,6 +1,6 @@
 // Snapshot -> DOM. Keyed patching so unchanged slots keep their CSS animation phase.
 import type { MeterStyle, Snapshot, SubagentView } from './contract';
-import { ACCESSORIES, buildLayout, folds, miniKind, publishAccessories, publishHidden, type Slot } from './layout';
+import { ACCESSORIES, buildLayout, folds, miniKind, miniSize, publishAccessories, publishHidden, type Slot } from './layout';
 import { heatStep } from './heat';
 import { meterModel, recentCodex, type Lane } from './usage';
 import { activeReaction, waitLabel } from './reactions';
@@ -18,7 +18,9 @@ export const spritePx = (base: number, dpr: number) => (base * Math.max(1, Math.
 /** `file` is the PNG under sprites/ (without extension); frames/fps come from `name` (overlays share the base strip's). */
 export function sprite(name: string, base: number, dpr: number, cls = '', file = name) {
   const [n, fps] = FRAMES[name];
-  return `<i class="sp ${cls}" style="--px:${spritePx(base, dpr)}px;background-image:url(sprites/${file}.png);--n:${n};--fps:${fps}"></i>`;
+  // Snap resized minis to the nearest device pixel so they stay inside the row at fractional DPI.
+  const px = name.startsWith('mini-') ? Math.round(base * dpr) / dpr : spritePx(base, dpr);
+  return `<i class="sp ${cls}" style="--px:${px}px;background-image:url(sprites/${file}.png);--n:${n};--fps:${fps}"></i>`;
 }
 /** The session's accessory as a second layer over a base sprite (same box, same animation). */
 export const accessory = (acc: number, name: string, base: number, dpr: number) =>
@@ -31,12 +33,12 @@ export function pipSprite(name: string, base: number, dpr: number, source: Slot[
 }
 
 // minis and drones never wear decorations (accessory, pack, flame)
-export function miniSprite(a: SubagentView, parent: Slot['source'], dpr: number, heat = 0, codexHeat = 0) {
+export function miniSprite(a: SubagentView, parent: Slot['source'], dpr: number, heat = 0, codexHeat = 0, base = 14) {
   const source = a.type.startsWith('gpt') ? 'codex' : parent;
-  return pipSprite(`mini-${miniKind(a.state)}`, 14, dpr, source, source === 'codex' ? codexHeat : heat);
+  return pipSprite(`mini-${miniKind(a.state)}`, base, dpr, source, source === 'codex' ? codexHeat : heat);
 }
 
-const RING_R = 11, RING_C = 2 * Math.PI * RING_R;
+const RING_R = 12.75, RING_C = 2 * Math.PI * RING_R;
 const shown = (l: Lane) => l.pct == null ? null : Math.min(l.pct, 100);
 // each provider carries its own number, coloured as its legend
 const pctHtml = (l: Lane) => `<span class="num ${l.kind === 'codex' ? 'cx' : 'claude'}"><b>${shown(l) ?? '--'}</b>${l.pct == null ? '' : '<i>%</i>'}</span>`;
@@ -51,13 +53,12 @@ export function meterHtml(snap: Snapshot, style: string, hideReset: boolean, now
   const m = meterModel(snap, now);
   const cls = `use ${style}${style !== 'c' && m.stale ? ' stale' : ''}${m.big == null ? ' na' : ''}`;
   const tip = `title="${esc(m.tip)}"`;
-  const hot = hideReset || !m.chip ? undefined : m.lanes.find(l => l.pct === m.big && l.kind === 'claude') ?? m.lanes.find(l => l.pct === m.big);
-  const rs = hot ? `<span class="rs">${m.chip}</span>` : '';
+  const rs = !hideReset && m.chip ? `<span class="rs">${m.chip}</span>` : '';
   const ln = (l: Lane, body: string) => `<span class="ln${l.stale ? ' stale' : ''}">${body}</span>`;
-  if (style === 'c') return `<div class="${cls}" ${tip}>${m.lanes.map(ringHtml).join('')}${rs}</div>`;
-  if (style === 'd') return `<div class="${cls}" ${tip}>${m.lanes.map(l => ln(l, pctHtml(l) + barHtml(l))).join('')}${rs}</div>`;
   const track = style === 'b' ? blocksHtml : barHtml;
-  return `<div class="${cls}" ${tip}><div class="lanes">${m.lanes.map(l => ln(l, pctHtml(l) + track(l) + (l === hot ? rs : ''))).join('')}</div></div>`;
+  const body = style === 'c' ? m.lanes.map(ringHtml).join('')
+    : `<div class="${style === 'd' ? 'pill' : 'lanes'}">${m.lanes.map(l => ln(l, pctHtml(l) + track(l))).join('')}</div>`;
+  return `<div class="${cls}" ${tip}>${body}${rs}</div>`;
 }
 
 const badges = {
@@ -93,14 +94,12 @@ export function slotHtml(s: Slot, o: { foldMinis: boolean; dpr: number; heat: nu
   const kind = badgeKind(s);
   const badge = kind ? `<svg class="state-badge" role="img" aria-label="${badges[kind].label}" viewBox="0 0 12 12"><path d="${badges[kind].path}"/></svg>` : '';
   const heat = kind ? 0 : o.heat, codexHeat = kind ? 0 : o.codexHeat;
-  const wrap = (sprite: string) => `<span class="mw">${sprite}</span>`;
   const dot = s.childDot ? '<i class="dot"></i>' : '';
   const wait = o.hideTimer ? '' : waitLabel(s.waitingSinceMs, o.now);
-  const caption = s.caption ? `<span class="caption">${esc(s.caption)}</span>` : '';
-  const minis = !s.miniCount ? '' : folds(s.miniCount, o.foldMinis)
-    ? `<span class="badge" title="${s.miniCount} subagents">${wrap(pipSprite('mini-working', 14, o.dpr, s.source, heat))}${s.miniCount}</span>`
-    : `<div class="minis">${s.minis.map(a => wrap(miniSprite(a, s.source, o.dpr, heat, codexHeat))).join('')}</div>`;
-  return `<div class="ag${kind ? ' ' + kind : ''}" style="width:${s.width}px" data-id="${esc(s.id)}"${s.id ? '' : ' title="No sessions running"'}><div class="row1"><div class="pw">${mainSprite(s, acc, o)}${badge}${dot}</div>${minis}</div>${(wait ? `<span class="wt">${wait}</span>` : caption)}</div>`;
+  const minis = !s.miniCount ? '' : folds(s, o.foldMinis)
+    ? `<span class="badge" title="${s.miniCount} subagents">${pipSprite('mini-working', 14, o.dpr, s.source, heat)}${s.miniCount}</span>`
+    : `<div class="minis">${s.minis.map(a => miniSprite(a, s.source, o.dpr, heat, codexHeat, miniSize(a, s.source))).join('')}</div>`;
+  return `<div class="ag${kind ? ' ' + kind : ''}" style="width:${s.width}px" data-id="${esc(s.id)}"${s.id ? '' : ' title="No sessions running"'}><div class="row1"><div class="pw">${mainSprite(s, acc, o)}${badge}${dot}</div>${minis}</div>${wait ? `<span class="wt">${wait}</span>` : ''}</div>`;
 }
 
 const cache = new Map<string, { el: HTMLElement; html: string }>();
@@ -120,7 +119,6 @@ function patch(parent: HTMLElement, items: { key: string; html: string }[]) {
 
 let prevOrder: string[] = [];
 let prevAcc: Map<string, number> | undefined;
-let names: CanvasRenderingContext2D | null | undefined;
 /** Draws the strip and returns its content width in logical px. */
 const seenReact = new Map<string, number>();
 export function render(snap: Snapshot, root: HTMLElement, now = Date.now(), warnPct = 80, accOverrides: Record<string, string> = {}, accOn = false, style = 'a') {
@@ -128,10 +126,7 @@ export function render(snap: Snapshot, root: HTMLElement, now = Date.now(), warn
   const dpr = window.devicePixelRatio || 1;
   document.documentElement.dataset.theme = snap.theme;
   document.documentElement.dataset.meter = style;
-  if (names === undefined) names = document.createElement('canvas').getContext('2d');
-  if (names) names.font = getComputedStyle(root).font;
-  const lay = buildLayout(snap, prevOrder, prevAcc, accOverrides, now, style as MeterStyle,
-    name => names?.measureText(name).width ?? Infinity);
+  const lay = buildLayout(snap, prevOrder, prevAcc, accOverrides, now, style as MeterStyle);
   prevAcc = lay.accs;
   publishAccessories(lay.accs, accOn);
   prevOrder = lay.slots.map(s => s.id);
