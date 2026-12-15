@@ -23,7 +23,7 @@ html, body { background: transparent; overflow: hidden; user-select: none; curso
 .bar.claude b, .blk.claude i.on { background: var(--mk-claude); } .bar.codex b, .blk.codex i.on { background: var(--mk-cx); }
 .blk { display: flex; gap: 1px; } .blk i { width: 4px; height: 6px; border-radius: 1px; background: var(--meter-track); }
 /* Compensate for the countdown's trailing glyph bearing at 200% DPI. */
-.rs { width: 36px; text-align: right; position: relative; left: .25px; font-size: 10px; color: var(--text-2); }
+.rs { width: 36px; text-align: left; font-size: 10px; color: var(--text-2); }
 .use.na .num b { color: var(--text-2); }
 .use.stale .rs, .ln.stale > *, .ring.stale { opacity: .6; }
 .pill { display: flex; height: 28px; border-radius: 14px; background: var(--pill-bg); box-shadow: inset 0 0 0 1px var(--pill-edge); transition: background 120ms; }
