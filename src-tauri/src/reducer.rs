@@ -12,6 +12,7 @@ const GPT_MAX_QUIET_MS: u64 = 3 * 60 * 60_000;
 const ADOPTED_STALE_MS: u64 = 30 * 60_000;
 const SWEAT_FRESH_MS: u64 = 15 * 60_000;
 const ENDED_MEMORY_MS: u64 = 60_000;
+const MAX_DISMISSED: usize = 200;
 pub const PERMISSION_GRACE_MS: u64 = 2_500;
 
 pub fn category(tool: &str) -> AgentState {
@@ -211,6 +212,11 @@ fn gpt_job(source: Source, ty: &str) -> bool {
 
 fn hook(st: &mut State, h: Hook, now: u64) -> Vec<Effect> {
     st.ended.retain(|(_, t)| now.saturating_sub(*t) < ENDED_MEMORY_MS);
+    if matches!(h.event, H::SessionEnd | H::UserPromptSubmit) || (h.event == H::SessionStart && h.startup_or_resume) {
+        st.dismissed.retain(|id| *id != h.session_id);
+    } else if st.dismissed.contains(&h.session_id) {
+        return vec![];
+    }
     if h.event == H::SessionEnd {
         let n = st.sessions.len();
         st.sessions.retain(|s| s.id != h.session_id);
@@ -482,6 +488,13 @@ fn gate(p: &Prefs, fx: Vec<Effect>) -> Vec<Effect> {
 fn reduce_input(state: &mut State, input: Input, now_ms: u64) -> Vec<Effect> {
     match input {
         Input::Hook(h) => hook(state, h, now_ms),
+        Input::Dismiss(id) => {
+            let Some(i) = state.sessions.iter().position(|s| s.id == id) else { return vec![] };
+            state.sessions.remove(i);
+            if state.dismissed.len() >= MAX_DISMISSED { state.dismissed.remove(0); }
+            state.dismissed.push(id);
+            vec![Effect::Changed]
+        }
         Input::Tick(f) => {
             let mut fx = tick(state, f, now_ms);
             for source in [Source::Claude, Source::Codex] {
@@ -729,6 +742,47 @@ mod tests {
         reduce(st, Input::Tick(f), now)
     }
 
+    #[test] fn dismiss_drops_drones_and_ignores_hooks_until_a_new_turn() {
+        let mut st = started();
+        ev(&mut st, json!({"hook_event_name":"SubagentStart","session_id":"s1","agent_id":"a"}), 1);
+        assert_eq!(reduce(&mut st, Input::Dismiss("s1".into()), 2), [Effect::Changed]);
+        assert!(st.sessions.is_empty());
+        for name in ["PreToolUse", "PermissionRequest", "SessionStart"] {
+            assert!(plain(&mut st, name, 70_000).is_empty());
+        }
+        assert_eq!(plain(&mut st, "UserPromptSubmit", 71_000), [Effect::Changed]);
+        assert_eq!(sess(&st, "s1").own, Thinking);
+        assert!(sess(&st, "s1").subagents.is_empty());
+        assert!(!plain(&mut st, "PreToolUse", 72_000).is_empty());
+    }
+    #[test] fn dismiss_allows_startup_and_resume_but_not_compaction() {
+        let mut st = started();
+        for start in [
+            json!({"hook_event_name":"SessionStart","session_id":"s1","source":"startup"}),
+            json!({"hook_event_name":"SessionStart","session_id":"s1","source":"codex","startup_source":"resume"}),
+        ] {
+            reduce(&mut st, Input::Dismiss("s1".into()), 1);
+            assert!(ev(&mut st, json!({"hook_event_name":"SessionStart","session_id":"s1","source":"codex","startup_source":"compact"}), 2).is_empty());
+            assert_eq!(ev(&mut st, start, 3), [Effect::Changed]);
+            assert_eq!(sess(&st, "s1").own, Asleep);
+        }
+    }
+    #[test] fn session_end_clears_dismissal_but_keeps_the_late_event_guard() {
+        let mut st = started();
+        reduce(&mut st, Input::Dismiss("s1".into()), 1);
+        plain(&mut st, "SessionEnd", 2);
+        assert!(plain(&mut st, "PreToolUse", 3).is_empty());
+        assert_eq!(plain(&mut st, "PreToolUse", 61_000), [Effect::Changed]);
+    }
+    #[test] fn dismiss_evicts_the_oldest_id() {
+        let mut st = State::default();
+        for i in 0..=200 {
+            ev(&mut st, json!({"hook_event_name":"SessionStart","session_id":i.to_string()}), i);
+            reduce(&mut st, Input::Dismiss(i.to_string()), i);
+        }
+        assert_eq!(st.dismissed.len(), 200);
+        assert_eq!(st.dismissed[0], "1");
+    }
     #[test] fn row_late_events_after_session_end_are_ignored_for_a_minute() {
         let mut st = started();
         plain(&mut st, "SessionEnd", 1_000);
