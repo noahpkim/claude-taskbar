@@ -27,29 +27,29 @@ Pip is the little orange character for each Claude Code session. Codex gets a si
 
 ## Install
 
-You need Windows 11 and Claude Code or Codex. [Build the installer or standalone executable](#build-from-source), then pick the matching step below.
+You need Windows 11 and Claude Code or Codex.
 
-- **Installer** — Run the generated `*-setup.exe`. It installs for your account under `%LOCALAPPDATA%\Programs\claude-taskbar\`.
-- **Manual** — Copy `claude-taskbar.exe` to a permanent folder before installing hooks. They point to that copy.
+- **Installer** — Download `claude-taskbar_*_x64-setup.exe` from the [latest release](https://github.com/noahpkim/claude-taskbar/releases/latest) and run it. It installs for your account under `%LOCALAPPDATA%\Programs\claude-taskbar\`. The installer isn't code-signed yet, so Windows SmartScreen may ask you to confirm: click **More info → Run anyway**.
+- **From source** — See [Build from source](#build-from-source). If you use the standalone `claude-taskbar.exe`, copy it to a permanent folder before installing hooks. They point to that copy.
 
 ## Setup
 
-1. Launch `claude-taskbar.exe` and right-click the widget to open **Settings**.
-2. Under **Claude Code hooks**, click **Install**. Or run `.\claude-taskbar.exe --install-hooks` from the app folder.
+1. Launch the app. The first time, **Settings** opens on its own (later, right-click the widget to open it).
+2. Under **Hooks (Claude Code and Codex)**, click **Install**. Or run `.\claude-taskbar.exe --install-hooks` from the app folder.
 3. If you use Codex, review new or changed hooks with `/hooks` in Codex.
 
 For exact readings, turn on **Read exact usage from Claude Code's status line** under **Settings → Usage**. This optional setting wraps any existing status line command so it still runs.
 
-Before removing the app, turn off the status line option and click **Uninstall** under **Claude Code hooks** (or run `.\claude-taskbar.exe --uninstall-hooks`).
+Uninstalling from **Windows Settings → Apps** removes the hooks and restores your status line. If you used the standalone exe, click **Uninstall** under **Hooks** (or run `.\claude-taskbar.exe --uninstall-hooks`) before deleting it.
 
 ## Usage tips
 
 - **Hover a session** to see the project, current tool, file or command, and elapsed time.
 - **Click a session** to bring its window forward. Click again to minimize it.
 - **Ctrl+Alt+J** jumps to the session that's waited longest. If none are waiting, it brings up the last session that finished while you were away.
-- **Click the meter** for reset times, weekly percentages and today's Claude session count, tokens and estimated API cost. Switch between **Lanes**, **Rings** and **Pill** in **Settings → Appearance**.
+- **Click the meter** for reset times, weekly percentages and today's Claude session count, tokens and estimated API cost. Pick **Readout**, **Rings**, **Pill** or **Blocks** in **Settings → Appearance**, and choose whether the strip shows Pips, usage, or both.
 
-<img src="design/readme/taskbar.png" width="364" alt="Pill meter with an orange Claude bar and a blue Codex bar showing 61% usage, beside Pip wearing headphones">
+<img src="design/readme/taskbar.png" width="300" alt="Readout meter: Claude at 42% in orange and Codex at 80% in blue with its reset time, beside Pip and a Codex robot">
 
 ## Privacy
 
