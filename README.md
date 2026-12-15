@@ -62,7 +62,7 @@ The only external request checks Claude plan usage at `api.anthropic.com`. It us
 
 ## macOS
 
-On a Mac the strip wraps around the notch: Pips on the left, usage on the right. It hides when no session is running. Displays without a notch get the same strip at the top centre.
+On a Mac the strip wraps around the notch: Pips on the left, usage on the right. A sleeping Pip stays there when no session is running. Displays without a notch get the same strip at the top centre.
 
 - **Build:** install Node.js, stable Rust and the Xcode Command Line Tools, run `scripts/build-mac.sh`, then copy `src-tauri/target/release/bundle/macos/claude-taskbar.app` to `/Applications`.
 - **Set up:** open the app, choose **Install** under **Hooks**, and turn on **Read exact usage from Claude Code's status line**. On a Mac that setting is the only source of Claude usage, because the login token is in the Keychain and the widget doesn't read it.

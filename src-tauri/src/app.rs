@@ -168,19 +168,16 @@ pub fn run() {
     #[cfg(not(windows))]
     use crate::proc::single_instance;
     if !single_instance() { return; } // already running: exit quietly
-    tauri::Builder::default()
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![window::list_monitors, get_snapshot, set_strip_width, focus_session, show_card, hide_card, get_card, card_ready, get_stats, get_settings, set_settings, hooks_status, install_hooks, uninstall_hooks, open_settings])
         .setup(|app| {
-            #[cfg(target_os = "macos")]
-            app.set_activation_policy(tauri::ActivationPolicy::Accessory); // no Dock icon
             let cfg = config::load();
             let env = Arc::new(Mutex::new(SnapshotEnv::default()));
             let last: Arc<Mutex<Option<Snapshot>>> = Arc::new(Mutex::new(None));
             let (h, last2) = (app.handle().clone(), last.clone());
             let sink = Box::new(move |snap: Snapshot| {
                 *last2.lock().unwrap() = Some(snap.clone());
-                #[cfg(target_os = "macos")]
-                window::set_sessions(snap.sessions.len());
                 let _ = h.emit("snapshot", snap);
             });
             let core = core::spawn(sink, Box::new(crate::notify::handle), env.clone());
@@ -213,6 +210,10 @@ pub fn run() {
             crate::hotkey::spawn(move || jump_to_session(&handle.state::<Shared>()));
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("tauri run");
+        .build(tauri::generate_context!())
+        .expect("tauri build");
+    // No Dock icon. Must precede window creation: macOS keeps a regular app's windows out of other apps' full-screen Spaces.
+    #[cfg(target_os = "macos")]
+    app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+    app.run(|_, _| {});
 }

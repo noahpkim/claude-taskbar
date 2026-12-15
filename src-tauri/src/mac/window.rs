@@ -1,5 +1,5 @@
 //! The strip is a black shape wrapped around the notch: Pips on its left, the meter on its right. It floats
-//! above the menu bar on every Space and hides while no session exists. Cards drop down below it.
+//! above the menu bar on every Space and is always shown (a sleeping Pip stands in when no session exists). Cards drop down below it.
 //! All AppKit calls run on the main thread; a worker polls the pointer and display.
 use crate::model::{Dock, Edge, Side, SnapshotEnv};
 use objc2::MainThreadMarker;
@@ -37,7 +37,6 @@ static ENV: OnceLock<Arc<Mutex<SnapshotEnv>>> = OnceLock::new();
 static REFRESH: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 static WIDTH: AtomicU32 = AtomicU32::new(0);
 static LEFT: AtomicU32 = AtomicU32::new(0);
-static SESSIONS: AtomicU32 = AtomicU32::new(0);
 static SHOWN: AtomicBool = AtomicBool::new(false);
 static CARD: Mutex<Option<(CardRequest, Instant)>> = Mutex::new(None);
 static CARD_POPOVER: AtomicBool = AtomicBool::new(false);
@@ -92,26 +91,24 @@ fn strip() -> Option<(Geometry, NSRect)> {
     Some((g, strip_rect(&g, LEFT.load(SeqCst) as f64, WIDTH.load(SeqCst) as f64)))
 }
 
-/// Re-measure, move, and show or hide the strip. Main thread.
+/// Re-measure and move the strip. Main thread.
 fn update(app: &AppHandle, m: MainThreadMarker) {
     let Some(g) = measure(m) else { return };
     *GEO.lock().unwrap() = Some(g);
-    let show = SESSIONS.load(SeqCst) > 0;
     let changed = ENV.get().is_some_and(|e| {
         let mut e = e.lock().unwrap();
         let dock = Dock { edge: Edge::Top, side: Side::Left, notch: Some(((g.right - g.left).round() as u32, g.height.round() as u32)) };
-        let c = e.visible != show || e.dock != dock || e.dpr != g.scale as f32 || e.budget_px != BUDGET;
-        (e.visible, e.dock, e.dpr, e.budget_px) = (show, dock, g.scale as f32, BUDGET);
+        let c = !e.visible || e.dock != dock || e.dpr != g.scale as f32 || e.budget_px != BUDGET;
+        (e.visible, e.dock, e.dpr, e.budget_px) = (true, dock, g.scale as f32, BUDGET);
         c
     });
     if let (Some(w), Some((_, rect))) = (app.get_webview_window("strip"), strip()) {
         with_ns(&w, m, |n| {
             if rect.size.width > 0.0 && n.frame() != rect { n.setFrame_display(rect, true); }
-            let show = show && rect.size.width > 0.0; // wait for the page's first layout
-            if show != SHOWN.swap(show, SeqCst) { if show { n.orderFrontRegardless() } else { n.orderOut(None) } }
+            // the width is 0 until the page's first layout
+            if rect.size.width > 0.0 && !SHOWN.swap(true, SeqCst) { n.orderFrontRegardless(); }
         });
     }
-    if !show { hide_card(app); }
     if changed { if let Some(f) = REFRESH.get() { f(); } }
 }
 
@@ -148,7 +145,7 @@ fn card_gc(app: &AppHandle) {
 }
 
 pub fn init(app: &AppHandle, env: Arc<Mutex<SnapshotEnv>>, refresh: Box<dyn Fn() + Send + Sync>) {
-    env.lock().unwrap().visible = false; // shown once there is a session
+    env.lock().unwrap().visible = false; // shown after the first layout
     let _ = (APP.set(app.clone()), ENV.set(env), REFRESH.set(refresh));
     on_main(|app, m| {
         if let Some(w) = app.get_webview_window("strip") { float_above_menu_bar(&w, m); }
@@ -157,7 +154,6 @@ pub fn init(app: &AppHandle, env: Arc<Mutex<SnapshotEnv>>, refresh: Box<dyn Fn()
     std::thread::spawn(worker);
 }
 
-pub fn set_sessions(n: usize) { if SESSIONS.swap(n as u32, SeqCst) != n as u32 { on_main(update); } }
 pub fn set_left(logical: u32) { LEFT.store(logical, SeqCst); }
 /// Logical px, from the UI after each layout change.
 pub fn set_width(_app: &AppHandle, logical: u32) { WIDTH.store(logical, SeqCst); on_main(update); }
