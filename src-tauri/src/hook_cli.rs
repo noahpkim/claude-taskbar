@@ -274,7 +274,10 @@ fn forward(codex: bool) -> Option<()> {
     if !codex { dbg("endpoint ok"); }
     if codex || payload["hook_event_name"] == "SessionStart" { capture(&mut payload); }
     #[cfg(windows)]
-    if payload["hook_event_name"] == "UserPromptSubmit" { if let Some(t) = crate::focus::foreground_tab() { payload["wt_tab"] = t; } }
+    if payload["hook_event_name"] == "UserPromptSubmit" {
+        payload["typed_in"] = crate::focus::foreground_ref();
+        if let Some(t) = crate::focus::foreground_tab() { payload["wt_tab"] = t; }
+    }
     post(addr, "/h", &token, payload.to_string().as_bytes()).ok()
 }
 

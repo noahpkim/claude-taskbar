@@ -103,6 +103,14 @@ pub fn focus_session_tab(win: Option<WindowRef>, session: &str) -> FocusResult {
     r
 }
 
+/// Hook side: the window the user just typed a prompt into, with its process.
+pub fn foreground_ref() -> serde_json::Value {
+    let h = unsafe { GetForegroundWindow() };
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(h, &mut pid); }
+    serde_json::json!({ "hwnd": h as i64, "pid": pid })
+}
+
 /// Hook side: the foreground window and the runtime id of its selected tab, if it has tabs.
 pub fn foreground_tab() -> Option<serde_json::Value> {
     let h = unsafe { GetForegroundWindow() };

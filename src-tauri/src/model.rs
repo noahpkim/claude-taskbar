@@ -66,6 +66,8 @@ pub struct Hook {
     pub notification_type: Option<String>,
     pub background_busy: bool,
     pub widget: Option<WidgetInfo>,
+    /// the window in front when the user submitted a prompt: the one they typed in
+    pub typed_in: Option<WindowRef>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -104,6 +106,7 @@ impl Hook {
             notification_type: s("notification_type"),
             background_busy: busy("background_tasks") || busy("session_crons"),
             widget: o.get("widget").and_then(|w| serde_json::from_value(w.clone()).ok()),
+            typed_in: o.get("typed_in").and_then(|t| Some(WindowRef { pid: t["pid"].as_u64()? as u32, hwnd: t["hwnd"].as_i64()? })),
         }))
     }
 }

@@ -280,6 +280,8 @@ fn hook(st: &mut State, h: Hook, now: u64) -> Vec<Effect> {
             }
         }
     }
+    // One terminal process can own several windows; startup can only guess which. Typing a prompt settles it.
+    if let Some(t) = h.typed_in.filter(|t| h.event == H::UserPromptSubmit && s.window.is_some_and(|w| w.pid == t.pid)) { s.window = Some(t); }
     if s.adopted && s.window.is_none() && h.event != H::SessionStart { restore_window(&mut st.saved, s); }
     s.source = h.source;
     s.last_event_ms = now;
@@ -1615,6 +1617,15 @@ mod tests {
         ev(&mut st, post, 1);
         assert_eq!((sess(&st, "s1").window, st.saved.len()), (None, 1));
     }
+    #[test] fn typing_a_prompt_rebinds_the_window_within_the_same_terminal() {
+        let mut st = State::default();
+        ev(&mut st, json!({"hook_event_name":"SessionStart","session_id":"s1","cwd":"C:/p/x","widget":{"claude_pid":null,"window_pid":9,"hwnd":500}}), 0);
+        ev(&mut st, json!({"hook_event_name":"UserPromptSubmit","session_id":"s1","typed_in":{"pid":9,"hwnd":600}}), 10);
+        assert_eq!(sess(&st, "s1").window, Some(WindowRef { pid: 9, hwnd: 600 }));
+        ev(&mut st, json!({"hook_event_name":"UserPromptSubmit","session_id":"s1","typed_in":{"pid":77,"hwnd":700}}), 20);
+        assert_eq!(sess(&st, "s1").window, Some(WindowRef { pid: 9, hwnd: 600 }), "another app in front: keep it");
+    }
+
     #[test] fn leaving_the_terminal_after_a_visit_clears_its_prompt() {
         let mut st = State::default();
         ev(&mut st, json!({"hook_event_name":"SessionStart","session_id":"s1","cwd":"C:/p/x","widget":{"claude_pid":null,"window_pid":9,"hwnd":500}}), 0);
