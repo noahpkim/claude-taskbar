@@ -171,15 +171,10 @@ fn local_offset_min() -> i32 {
     }
 }
 #[cfg(not(windows))]
-fn local_offset_min() -> i32 {
-    unsafe {
-        let (now, mut tm) = (libc::time(std::ptr::null_mut()), std::mem::zeroed::<libc::tm>());
-        if libc::localtime_r(&now, &mut tm).is_null() { 0 } else { (tm.tm_gmtoff / 60) as i32 }
-    }
-}
+fn local_offset_min() -> i32 { 0 }
 
 pub fn projects_root() -> PathBuf {
-    crate::config::home().join(".claude").join("projects")
+    PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()).join(".claude").join("projects")
 }
 
 struct Shared { stats: Option<Stats>, at: Option<Instant>, busy: bool }

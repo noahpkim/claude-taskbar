@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { HooksStatus, Monitor, Placement, Settings, Snapshot } from './contract';
 import { positionHtml } from './placement';
-import { accessoriesHtml, applyAccessory, applyChange, hooksHtml, MAC, settingsHtml } from './settingsView';
+import { accessoriesHtml, applyAccessory, applyChange, hooksHtml, settingsHtml } from './settingsView';
 
 const app = document.getElementById('app')!;
 app.innerHTML = '<div id="hooks"></div><div id="form"></div><div id="pos"></div><div id="accs"></div><div id="msg" role="alert"></div>';
@@ -17,7 +17,7 @@ function drawForm(s: Settings) {
   const focused = document.activeElement?.id;
   current = s;
   form.innerHTML = settingsHtml(s);
-  posEl.innerHTML = MAC ? '' : positionHtml(s, monitors); // always at the notch
+  posEl.innerHTML = positionHtml(s, monitors);
   drawAccs();
   if (focused) document.getElementById(focused)?.focus();
 }
