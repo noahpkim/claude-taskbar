@@ -96,7 +96,16 @@ impl Config {
 
 pub fn dir() -> PathBuf {
     if let Some(d) = std::env::var_os("CLAUDE_TASKBAR_DIR") { return d.into(); }
-    PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("claude-taskbar")
+    #[cfg(target_os = "macos")]
+    let base = home().join("Library/Application Support");
+    #[cfg(not(target_os = "macos"))]
+    let base = PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default());
+    base.join("claude-taskbar")
+}
+
+/// The user's home folder (empty when unset).
+pub fn home() -> PathBuf {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default().into()
 }
 
 #[cfg(windows)]
@@ -110,8 +119,9 @@ pub fn random_hex32() -> String {
 }
 #[cfg(not(windows))]
 pub fn random_hex32() -> String {
-    // shortcut: non-Windows builds only run unit tests, so a time-derived token is enough
-    format!("{:032x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos())
+    let mut b = [0u8; 16];
+    std::fs::File::open("/dev/urandom").and_then(|mut f| std::io::Read::read_exact(&mut f, &mut b)).expect("OS RNG failed");
+    b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 /// Atomic write: tmp file + rename.

@@ -2,6 +2,7 @@
 use crate::model::{Facts, SessionFacts, State};
 use std::time::UNIX_EPOCH;
 
+#[cfg(windows)]
 #[repr(C)]
 #[derive(Default)]
 struct FileTime { lo: u32, hi: u32 }
@@ -32,7 +33,7 @@ pub fn process_created_ms(pid: u32) -> Option<u64> {
     }
 }
 #[cfg(not(windows))]
-pub fn process_created_ms(_pid: u32) -> Option<u64> { None }
+pub fn process_created_ms(pid: u32) -> Option<u64> { crate::proc::created_ms(pid) }
 
 /// What the tick needs to know about one session; copied out so the probing can run off the state thread.
 pub struct Probe { pub id: String, pub pid: Option<u32>, pub created_ms: Option<u64>, pub transcript: Option<String>, pub watch_interrupt: bool }

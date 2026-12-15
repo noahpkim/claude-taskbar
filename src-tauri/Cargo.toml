@@ -16,8 +16,7 @@ path = "src/main.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon"] }
-windows = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Accessibility"] }
+tauri = { version = "2", features = ["tray-icon", "macos-private-api"] } # the latter: transparent windows, no effect on Windows
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 ureq = { version = "2", default-features = false, features = ["native-tls"] }
@@ -25,6 +24,15 @@ native-tls = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 tauri-winrt-notification = "0.7"
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Accessibility"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSWindow", "NSScreen", "NSEvent", "NSWorkspace", "NSRunningApplication", "NSResponder", "NSGraphics"] }
+objc2-foundation = { version = "0.3", features = ["NSGeometry", "NSArray", "NSString"] }
+global-hotkey = "0.7"
+mac-notification-sys = "0.6"
 
 [profile.release]
 opt-level = "s"

@@ -31,7 +31,7 @@ pub fn plan(n: &Notify, foreground: i64) -> Plan {
 #[cfg(windows)]
 fn foreground() -> i64 { unsafe { crate::win32::GetForegroundWindow() as i64 } }
 #[cfg(not(windows))]
-fn foreground() -> i64 { 0 }
+fn foreground() -> i64 { crate::focus::foreground() }
 
 #[cfg(windows)]
 fn chime(c: Chime) {
@@ -42,7 +42,12 @@ fn chime(c: Chime) {
     unsafe { PlaySoundW(wav.as_ptr(), 0, 0x1 | 0x2 | 0x4); }
 }
 #[cfg(not(windows))]
-fn chime(_: Chime) { let _ = (PERMISSION_WAV, DONE_WAV); }
+fn chime(c: Chime) {
+    let (name, wav) = match c { Chime::Permission => ("permission.wav", PERMISSION_WAV), Chime::Done => ("done.wav", DONE_WAV) };
+    let path = crate::config::dir().join(name); // afplay only plays files
+    if !path.exists() && crate::config::write_atomic(&path, wav).is_err() { return; }
+    let _ = std::process::Command::new("/usr/bin/afplay").arg(&path).status();
+}
 
 pub const APP_ID: &str = "ClaudeTaskbar.Widget";
 
@@ -77,8 +82,13 @@ fn toast(title: &str, body: &str) {
     let _ = tauri_winrt_notification::Toast::new(id).title(title).text1(body).show();
 }
 #[cfg(not(windows))]
-fn toast(_: &str, _: &str) {}
+fn toast(title: &str, body: &str) {
+    static ID: std::sync::Once = std::sync::Once::new();
+    ID.call_once(|| { let _ = mac_notification_sys::set_application("dev.claudetaskbar.widget"); });
+    if let Err(e) = mac_notification_sys::send_notification(title, None, body, None) { crate::app::log(&format!("notification: {e}")); }
+}
 
+#[cfg(any(windows, test))]
 fn muted(state: Option<i32>) -> bool {
     matches!(state, Some(2..=4 | 6)) // busy, full-screen D3D, presentation, quiet time
 }

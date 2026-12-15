@@ -27,7 +27,7 @@ impl Tray {
 }
 
 pub fn session_menu(win: &tauri::WebviewWindow, session_id: &str) -> tauri::Result<()> {
-    let remove = MenuItem::with_id(win, format!("dismiss:{session_id}"), "Remove from taskbar", true, None::<&str>)?;
+    let remove = MenuItem::with_id(win, format!("dismiss:{session_id}"), if cfg!(windows) { "Remove from taskbar" } else { "Remove from notch" }, true, None::<&str>)?;
     let settings = MenuItem::with_id(win, "settings", "Settings…", true, None::<&str>)?;
     win.popup_menu(&Menu::with_items(win, &[&remove, &settings])?)
 }

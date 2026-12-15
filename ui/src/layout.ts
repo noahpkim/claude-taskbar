@@ -112,13 +112,14 @@ export function stripSnapshot(snap: Snapshot, show: Show = 'both') {
 
 export function buildLayout(snap: Snapshot & { show?: Show }, prev: string[] = [], prevAcc?: Map<string, number>, overrides: Record<string, string> = {}, now = Date.now(), style: MeterStyle = 'a', measureName?: (name: string) => number): Layout {
   const { codex, reset } = meterWindows(snap, now);
+  const notch = !!snap.dock?.notch; // menu bar icons sit right beside the notch: the reset time stays in the popover
   const meterW = (hideReset: boolean) => meterWidth(style, !!codex, !!reset && !hideReset);
   const hideMeter = snap.show === 'pips';
   if (snap.show === 'usage') {
     const count = snap.sessions.filter(needsYou).length;
     const more = count ? { count, needsYou: count } : null;
     const base = PAD + (more ? GAP + MORE : 0);
-    const hideReset = base + meterW(false) > snap.budgetPx;
+    const hideReset = notch || base + meterW(false) > snap.budgetPx;
     const noRoom = !!more && base + meterW(true) > snap.budgetPx;
     return { slots: [], more, showCodex: !!codex, foldMinis: false, hideTimer: false, hideReset,
       meterOnly: !more, hideMeter: noRoom, accs: new Map(),
@@ -140,9 +141,9 @@ export function buildLayout(snap: Snapshot & { show?: Show }, prev: string[] = [
   const waiting = all.filter(s => s.amber).length;
   const urg = (s: Slot) => (s.amber ? -1 : RANK[s.state]);
   const priority = [...all].sort((a, b) => urg(a) - urg(b));
-  let shown = Math.min(MAX_SLOTS, all.length);
+  let shown = Math.min(notch ? 1 : MAX_SLOTS, all.length); // notch: the most urgent session; hovering lists the rest
   for (let step = 0; ; step++) {
-    const foldMinis = step >= 2, hideReset = step >= 3;
+    const foldMinis = step >= 2, hideReset = notch || step >= 3;
     const showCodex = !!codex;
     if (step > lastMeterStep) shown--; // c4: fold lowest urgency into +N
     // Urgency chooses the visible sessions, but they keep their stable order.
@@ -150,7 +151,8 @@ export function buildLayout(snap: Snapshot & { show?: Show }, prev: string[] = [
     const vis = all.filter(s => keep.includes(s));
     const slots: Slot[] = vis.map(s => ({ ...s, width: baseWidth(s, foldMinis) }));
     // c1: drop the whole caption row before folding minis. A wait timer owns that row.
-    if (step === 0 && measureName && slots.every(s => s.id && s.project && !waitLabel(s.waitingSinceMs, now)
+    if (step === 0 && measureName && !notch && // a notch-high strip has no caption row
+       slots.every(s => s.id && s.project && !waitLabel(s.waitingSinceMs, now)
         && measureName(s.project) <= Math.max(58, s.width) - SLOT_PAD)) {
       for (const s of slots) { s.caption = s.project; s.width = Math.max(58, s.width); }
     }
@@ -176,7 +178,7 @@ export function buildLayout(snap: Snapshot & { show?: Show }, prev: string[] = [
       if (contentWidth <= snap.budgetPx) {
         return { ...layout, more: null, width: contentWidth };
       }
-      const full = PAD + meterW(false) <= snap.budgetPx;
+      const full = !notch && PAD + meterW(false) <= snap.budgetPx;
       return { ...layout, slots: [], more: null, hideReset: !full, meterOnly: true, width: full ? PAD + meterW(false) : Math.min(PAD + meterW(true), snap.budgetPx) };
     }
   }

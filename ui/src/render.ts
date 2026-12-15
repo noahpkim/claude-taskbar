@@ -124,6 +124,7 @@ let names: CanvasRenderingContext2D | null | undefined;
 /** Draws the strip and returns its content width in logical px. */
 const seenReact = new Map<string, number>();
 export function render(snap: Snapshot, root: HTMLElement, now = Date.now(), warnPct = 80, accOverrides: Record<string, string> = {}, accOn = false, style = 'a') {
+  if (snap.dock?.notch) style = 'a'; // only the number fits beside the notch
   const dpr = window.devicePixelRatio || 1;
   document.documentElement.dataset.theme = snap.theme;
   document.documentElement.dataset.meter = style;
@@ -135,7 +136,7 @@ export function render(snap: Snapshot, root: HTMLElement, now = Date.now(), warn
   publishAccessories(lay.accs, accOn);
   prevOrder = lay.slots.map(s => s.id);
   const shownIds = new Set(lay.slots.map(s => s.id));
-  publishHidden(snap.sessions.filter(s => !shownIds.has(s.id)).map(s => s.id));
+  publishHidden(snap.sessions.filter(s => snap.dock?.notch || !shownIds.has(s.id)).map(s => s.id));
   root.style.width = `${lay.width}px`;
   root.classList.toggle('paused', !snap.visible);
   const meterEl = root.querySelector<HTMLElement>('#meter')!, agents = root.querySelector<HTMLElement>('#agents')!;
@@ -144,7 +145,7 @@ export function render(snap: Snapshot, root: HTMLElement, now = Date.now(), warn
   patch(meterEl, lay.hideMeter ? [] : meters);
   const heat = heatStep(snap.usage, warnPct), codexHeat = codex ? heatStep(codex, warnPct) : 0;
   const usagePct = Math.max(snap.usage.fiveHour?.pct ?? 0, snap.usage.sevenDay?.pct ?? 0);
-  const o = { accOn, usagePct, codexHeat, foldMinis: lay.foldMinis, dpr, now, hideTimer: lay.hideTimer };
+  const o = { accOn, usagePct, codexHeat, foldMinis: lay.foldMinis, dpr, now, hideTimer: lay.hideTimer || !!snap.dock?.notch };
   // a reaction is recorded even when not drawn, so it can't pop up later when the amber clears
   const react = (s: Slot) => { const k = activeReaction(seenReact, s.id, s.reaction, now); return k && !s.chip && !s.unseen ? k : null; };
   patch(agents, [

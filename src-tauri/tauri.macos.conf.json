@@ -1,0 +1,10 @@
+{
+  "app": {
+    "windows": [{
+      "label": "strip", "url": "index.html", "title": "claude-taskbar", "width": 360, "height": 38,
+      "decorations": false, "transparent": true, "resizable": false, "shadow": false,
+      "focus": false, "focusable": false, "acceptFirstMouse": true, "visible": false
+    }]
+  },
+  "bundle": { "targets": ["app"], "icon": ["icons/icon.icns", "icons/icon.png"], "macOS": { "signingIdentity": "-", "hardenedRuntime": false } }
+}

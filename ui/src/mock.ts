@@ -1,4 +1,4 @@
-// Browser-only dev mode: ?mock[&states=needs-permission,typing,...][&src=claude,codex,...][&cx=31][&theme=light][&budget=360][&usage=unavailable|stale][&subs=N][&long=1][&usage=93][&hooks=installed|outdated|not-installed|failed][&ctx=45,75,95][&hot=0][&dock=left|right|float|top][&monitors=2][&card=0][&unseen=1][&wait=4][&react=commit|push|tests][&accs=api-server:crown][&style=a|c|d]
+// Browser-only dev mode: ?mock[&states=needs-permission,typing,...][&src=claude,codex,...][&cx=31][&theme=light][&budget=360][&usage=unavailable|stale][&subs=N][&long=1][&usage=93][&hooks=installed|outdated|not-installed|failed][&ctx=45,75,95][&hot=0][&dock=left|right|float|top|notch][&monitors=2][&card=0][&unseen=1][&wait=4][&react=commit|push|tests][&accs=api-server:crown][&style=a|c|d]
 import { mockIPC } from '@tauri-apps/api/mocks';
 import fixture from '../../src-tauri/tests/fixtures/snapshot.example.json';
 import type { AgentState, Settings, Snapshot, Stats } from './contract';
@@ -50,6 +50,7 @@ export async function installMock() {
   if (q.get('wait')) for (const s of snap.sessions) if (s.state === 'needs-permission') s.waitingSinceMs = Date.now() - +q.get('wait')! * 60_000;
   if (q.get('react') && snap.sessions[0]) snap.sessions[0].reaction = { kind: q.get('react') as 'commit', atMs: Date.now() };
   const dock = q.get('dock');
+  if (dock === 'notch') { snap.dock = { edge: 'top', side: 'left', notch: [209, 38] }; snap.budgetPx = 300; }
   if (dock === 'top') snap.dock = { edge: 'top', side: 'left' };
   if (dock === 'left' || dock === 'right' || dock === 'float') snap.dock = { edge: 'bottom', side: dock };
   const card = q.get('card');

@@ -26,6 +26,7 @@ const segments = (id: 'show' | 'meterStyle', label: string, options: [string, st
 
 export function settingsHtml(s: Settings): string {
   const tapLabel = "Read exact usage from Claude Code's status line";
+  const startLabel = MAC ? 'Open at login' : 'Start with Windows';
   const pct = ((s.usageWarnPct - WARN_MIN) / (WARN_MAX - WARN_MIN)) * 100;
   return `<section><h2>Notifications</h2><div class="card">
     <div class="cols" aria-hidden="true"><span class="grow"></span><span>Sound</span><span>Toast</span></div>
@@ -43,9 +44,9 @@ export function settingsHtml(s: Settings): string {
     <style>#showRow:has(#show-pips:checked) + #meterStyleRow { display: none; }</style>
     <div class="r"><label class="grow" for="accessoriesEnabled">Accessories</label>${sw('accessoriesEnabled', 'Accessories', s)}</div>
     ${segments('show', 'Show', SHOW, s.show ?? 'both')}
-    ${segments('meterStyle', 'Meter style', STYLES, s.meterStyle)}
+    ${MAC ? '' : segments('meterStyle', 'Meter style', STYLES, s.meterStyle)}
   </div></section>
-  <section><h2>Startup</h2><div class="card"><div class="r"><label class="grow" for="startWithWindows">Start with Windows</label>${sw('startWithWindows', 'Start with Windows', s)}</div></div></section>`;
+  <section><h2>Startup</h2><div class="card"><div class="r"><label class="grow" for="startWithWindows">${startLabel}</label>${sw('startWithWindows', startLabel, s)}</div></div></section>`;
 }
 
 const STATUS_CLASS: Record<HooksStatus['state'], string> = { installed: 'ok', outdated: 'warn', 'not-installed': 'none', failed: 'warn' };
@@ -63,6 +64,9 @@ export function hooksHtml(h: HooksStatus, busy = false): string {
     <div class="card"><div class="r tall"><span class="stat ${STATUS_CLASS[h.state]}"><i></i>${STATUS_TEXT[h.state]}</span><span class="grow"></span>${buttons}</div>${detail}</div>
     ${explain ? '' : '<p class="foot">Your settings file is backed up before any change.</p>'}</section>`;
 }
+
+/** Running on macOS, where the strip sits at the notch. */
+export const MAC = /Macintosh/.test(globalThis.navigator?.userAgent ?? '');
 
 const escA = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 

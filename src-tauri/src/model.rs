@@ -311,7 +311,12 @@ pub enum Edge { #[default] Bottom, Top, Left, Right }
 #[serde(rename_all = "lowercase")]
 pub enum Side { #[default] Left, Right, Float }
 #[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
-pub struct Dock { pub edge: Edge, pub side: Side }
+pub struct Dock {
+    pub edge: Edge, pub side: Side,
+    /// macOS: [width, height] of the notch the strip wraps around, logical px. None on Windows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notch: Option<(u32, u32)>,
+}
 
 #[derive(Clone, Debug)]
 pub struct SnapshotEnv { pub theme: Theme, pub visible: bool, pub budget_px: u32, pub dpr: f32, pub dock: Dock }
