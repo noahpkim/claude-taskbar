@@ -38,6 +38,16 @@ fn project_of(cwd: &str) -> String {
     cwd.split(['\\', '/']).filter(|p| !p.is_empty()).next_back().unwrap_or("session").to_owned()
 }
 
+fn home_or_root(cwd: &str, homes: &[String]) -> bool {
+    let dir = cwd.trim_end_matches(['\\', '/']);
+    if dir.is_empty() || matches!(dir.as_bytes(), [drive, b':'] if drive.is_ascii_alphabetic()) { return true; }
+    homes.iter().any(|home| {
+        let home = home.trim_end_matches(['\\', '/']);
+        if cfg!(windows) { dir.replace('\\', "/").to_lowercase() == home.replace('\\', "/").to_lowercase() }
+        else { dir == home }
+    })
+}
+
 fn fmt_dur(ms: u64) -> String {
     let s = ms / 1000;
     match (s / 3600, s / 60 % 60, s % 60) {
@@ -173,9 +183,11 @@ pub fn reaction_kind(command: &str) -> Option<ReactionKind> {
     else { None }
 }
 
-fn new_session(h: &Hook, now: u64, adopted: bool) -> Session {
+fn new_session(h: &Hook, now: u64, st: &State) -> Session {
+    let adopted = h.event != H::SessionStart;
     let cwd = h.cwd.clone().unwrap_or_default();
-    Session { source: h.source, id: h.session_id.clone(), project: project_of(&cwd), cwd, own: Asleep, pid: None,
+    let unplaced = home_or_root(&cwd, &st.home_dirs).then(|| st.sessions.iter().filter_map(|s| s.unplaced).max().unwrap_or(0) + 1);
+    Session { source: h.source, id: h.session_id.clone(), project: project_of(&cwd), unplaced, cwd, own: Asleep, pid: None,
         created_ms: None, window: None, adopted, started_ms: now, turn_started_ms: None,
         last_event_ms: now, transcript_path: None, tool: None, open_tools: vec![], pending: None,
         statusline_context_pct: None, model: None,
@@ -251,7 +263,7 @@ fn hook(st: &mut State, h: Hook, now: u64) -> Vec<Effect> {
     let idx = match st.sessions.iter().position(|s| s.id == h.session_id) {
         Some(i) => i,
         None if h.event != H::SessionStart && !adopts(&h) => return vec![],
-        None => { st.sessions.push(new_session(&h, now, h.event != H::SessionStart)); st.sessions.len() - 1 }
+        None => { st.sessions.push(new_session(&h, now, st)); st.sessions.len() - 1 }
     };
     let fg = st.foreground;
     let s = &mut st.sessions[idx];
@@ -273,8 +285,13 @@ fn hook(st: &mut State, h: Hook, now: u64) -> Vec<Effect> {
     s.last_event_ms = now;
     // Codex children share the root session_id but can have their own cwd and transcript.
     if h.source != Source::Codex || h.agent_id.is_none() {
-        // project is fixed at the first folder seen: `cwd` follows `cd`, and renaming flipped the accessory mid-session
-        if let Some(c) = h.cwd.as_ref().filter(|c| !c.is_empty()) { if s.cwd.is_empty() { s.project = project_of(c); } s.cwd = c.clone(); }
+        if let Some(c) = h.cwd.as_ref().filter(|c| !c.is_empty() && **c != s.cwd) {
+            if s.unplaced.is_some() {
+                s.project = project_of(c);
+                if !home_or_root(c, &st.home_dirs) { s.unplaced = None; }
+            }
+            s.cwd.clone_from(c);
+        }
         if h.transcript_path.is_some() { s.transcript_path = h.transcript_path.clone(); }
     }
     let mut fx = vec![Effect::Changed];
@@ -597,7 +614,9 @@ fn session_view(s: &Session) -> SessionView {
     let shown = |p: &&Pending| p.due_ms.is_none();
     let pend = s.pending.as_ref().filter(shown).or_else(|| s.subagents.iter().find_map(|a| a.pending.as_ref().filter(shown)));
     SessionView {
-        source: s.source, id: s.id.clone(), project: s.project.clone(), cwd: s.cwd.clone(), state: best, own_state: s.own,
+        source: s.source, id: s.id.clone(), cwd: s.cwd.clone(), state: best, own_state: s.own,
+        // The card looks up icons by label. A slash cannot occur in a project basename.
+        project: match s.unplaced { Some(n) => format!("#{n} / {}", s.project), None => s.project.clone() },
         child_needs_you: s.subagents.iter().any(|a| a.state == NeedsPermission),
         needs_input: pend.is_some_and(|p| p.needs_input),
         tool: s.tool.clone(),
@@ -662,6 +681,32 @@ mod tests {
     fn sess<'a>(st: &'a State, id: &str) -> &'a Session { st.sessions.iter().find(|s| s.id == id).unwrap() }
     fn notifies(fx: &[Effect]) -> Vec<&Notify> {
         fx.iter().filter_map(|e| if let Effect::Notify(n) = e { Some(n) } else { None }).collect()
+    }
+    #[test]
+    fn home_session_fixes_its_project_at_the_first_real_folder() {
+        let mut st = State { home_dirs: vec!["C:/Users/noahp".into()], ..State::default() };
+        let home = if cfg!(windows) { "c:\\USERS\\Noahp\\" } else { "C:/Users/noahp/" };
+        ev(&mut st, json!({"hook_event_name":"SessionStart","session_id":"s1","cwd":home}), 1);
+        for cwd in ["C:/p/api-server", home, "C:/p/api-server/ui"] {
+            ev(&mut st, json!({"hook_event_name":"PreToolUse","session_id":"s1","tool_name":"Bash","cwd":cwd}), 2);
+            assert_eq!(sess(&st, "s1").project, "api-server");
+            assert_eq!(session_view(sess(&st, "s1")).project, "api-server");
+        }
+    }
+    #[test]
+    fn home_and_drive_root_stay_unplaced_until_a_project_arrives() {
+        let mut st = State { home_dirs: vec!["/Users/noahp".into()], ..State::default() };
+        for (id, cwd) in [("a", "/Users/noahp"), ("b", "/Users/noahp"), ("c", "D:\\")] {
+            ev(&mut st, json!({"hook_event_name":"SessionStart","session_id":id,"cwd":cwd}), 1);
+            ev(&mut st, json!({"hook_event_name":"UserPromptSubmit","session_id":id,"cwd":cwd}), 2);
+        }
+        assert_eq!(session_view(sess(&st, "a")).project, "#1 / noahp");
+        assert_eq!(session_view(sess(&st, "b")).project, "#2 / noahp");
+        assert_eq!(session_view(sess(&st, "c")).project, "#3 / D:");
+        for (cwd, label) in [("/Users/noahp", "#3 / noahp"), ("D:/work", "work"), ("D:/other", "work")] {
+            ev(&mut st, json!({"hook_event_name":"UserPromptSubmit","session_id":"c","cwd":cwd}), 3);
+            assert_eq!(session_view(sess(&st, "c")).project, label);
+        }
     }
     #[test]
     fn project_name_stays_put_when_the_session_cds_into_a_subfolder() {

@@ -76,12 +76,12 @@ export function applyAccessory(s: Settings, project: string, name: string | null
   return { ...s, accessories: name ? { ...rest, [project]: name } : rest };
 }
 
-/** Rows for live Claude projects. Overrides are kept when a project has no row. */
-export function accessoriesHtml(s: Settings, liveProjects: string[]): string {
-  if (!s.accessoriesEnabled || !liveProjects.length) return '';
-  const chosen = s.accessories ?? {};
-  const row = (p: string) => `<div class="r acc" role="group" aria-label="Accessory for ${escA(p)}"><span class="pn" title="${escA(p)}">${escA(p)}</span><span class="grow"></span><span class="abs">`
+/** One row per live Claude project or unplaced session. */
+export function accessoriesHtml(s: Settings, liveProjects: Map<string, string>, picks: Record<string, string> = {}): string {
+  if (!s.accessoriesEnabled || !liveProjects.size) return '';
+  const chosen = { ...s.accessories, ...picks };
+  const row = ([p, label]: [string, string]) => `<div class="r acc" role="group" aria-label="Accessory for ${escA(label)}"><span class="pn" title="${escA(label)}">${escA(label)}</span><span class="grow"></span><span class="abs">`
     + ACCESSORIES.map(a => `<button class="ab${chosen[p] === a ? ' on' : ''}" data-project="${escA(p)}" data-acc="${a}" aria-label="${a}" aria-pressed="${chosen[p] === a}" title="${a}"><i style="background-image:url(sprites/acc/icon-${a}.png)"></i></button>`).join('') + '</span>'
     + `<button class="ab auto${chosen[p] ? '' : ' on'}" data-project="${escA(p)}" data-acc="" aria-pressed="${!chosen[p]}">Auto</button></div>`;
-  return `<section><h2>Pip accessories</h2><div class="card">${liveProjects.map(row).join('')}</div></section>`;
+  return `<section><h2>Pip accessories</h2><div class="card">${[...liveProjects].map(row).join('')}</div></section>`;
 }

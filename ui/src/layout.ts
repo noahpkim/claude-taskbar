@@ -55,12 +55,15 @@ const preferredAccessory = (folder: string) => {
   return h % ACCESSORIES.length;
 };
 
+// Only temporary labels ("#1 / home") contain a slash. Keep the key stable across home/root changes.
+export const accessoryKey = (s: SessionView) => s.project.includes('/') ? `/${s.startedAtMs}/${s.id}` : s.project;
+
 /**
  * Accessory per project: the folder-name hash's preferred one, or the next free one if another project already holds it.
  * A project keeps its accessory while it has a session, and its sessions share it. Sessions are taken in start order.
  */
 export function assignAccessories(sessions: SessionView[], prev: Map<string, number> = new Map(), overrides: Record<string, string> = {}): Map<string, number> {
-  const live = new Set(sessions.map(s => s.project));
+  const live = new Set(order(sessions).map(accessoryKey));
   const pinned = new Map<string, number>();
   for (const [p, name] of Object.entries(overrides)) {
     const i = (ACCESSORIES as readonly string[]).indexOf(name);
@@ -69,12 +72,12 @@ export function assignAccessories(sessions: SessionView[], prev: Map<string, num
   const reserved = new Set(pinned.values()); // auto picks stay off every accessory a live project chose
   const out = new Map([...prev].filter(([p, i]) => live.has(p) && !pinned.has(p) && !reserved.has(i)));
   for (const [p, i] of pinned) out.set(p, i);
-  for (const s of [...sessions].sort((x, y) => x.startedAtMs - y.startedAtMs)) {
-    if (out.has(s.project)) continue;
+  for (const key of live) {
+    if (out.has(key)) continue;
     const taken = new Set([...out.values(), ...reserved]);
-    let h = preferredAccessory(s.project);
+    let h = preferredAccessory(key);
     for (let i = 0; i < ACCESSORIES.length && taken.has(h); i++) h = (h + 1) % ACCESSORIES.length; // more projects than accessories: share the preferred one
-    out.set(s.project, h);
+    out.set(key, h);
   }
   return out;
 }
@@ -106,19 +109,36 @@ export const publishAccessories = (m: Map<string, number>, on = true) => { try {
 /** Whether the strip draws accessories (the card shows the icon only then); unknown = yes. */
 export const accessoriesShown = () => { try { return localStorage.getItem(ACC_KEY + 'On') === 'true'; } catch { return false; } };
 export function sharedAccessory(sessions: SessionView[], project: string): number {
-  try { const m = new Map<string, number>(JSON.parse(localStorage.getItem(ACC_KEY) ?? '[]')); if (m.has(project)) return m.get(project)!; } catch { /* fall through */ }
-  return assignAccessories(sessions).get(project) ?? 0;
+  const session = sessions.find(s => s.project === project);
+  const key = session ? accessoryKey(session) : project;
+  try { const m = new Map<string, number>(JSON.parse(localStorage.getItem(ACC_KEY) ?? '[]')); if (m.has(key)) return m.get(key)!; } catch { /* fall through */ }
+  return assignAccessories(sessions).get(key) ?? 0;
+}
+
+// Settings can close while the strip stays open. Keep temporary picks out of config.json.
+export const SESSION_PICKS = 'sessionAccessories';
+export function sessionPicks(sessions?: SessionView[]): Record<string, string> {
+  try {
+    const picks = JSON.parse(localStorage.getItem(SESSION_PICKS) ?? '{}');
+    const keys = Object.keys(picks);
+    if (sessions && keys.length) {
+      const live = new Set(sessions.map(accessoryKey));
+      for (const key of keys) if (!live.has(key)) delete picks[key];
+      if (Object.keys(picks).length !== keys.length) localStorage.setItem(SESSION_PICKS, JSON.stringify(picks));
+    }
+    return picks;
+  } catch { return {}; }
 }
 
 const needsYou = (s: SessionView) => s.state === 'needs-permission' || s.childNeedsYou;
 
 // The renderer publishes every unslotted session to the list. In Usage mode only waiters belong there.
 export function stripSnapshot(snap: Snapshot, show: Show = 'both') {
-  if (show === 'both') return snap;
-  return { ...snap, show, sessions: show === 'usage' ? snap.sessions.filter(needsYou) : snap.sessions };
+  const picks = sessionPicks(snap.sessions);
+  return { ...snap, show, picks, sessions: show === 'usage' ? snap.sessions.filter(needsYou) : snap.sessions };
 }
 
-export function buildLayout(snap: Snapshot & { show?: Show }, prev: string[] = [], prevAcc?: Map<string, number>, overrides: Record<string, string> = {}, now = Date.now(), style: MeterStyle = 'a'): Layout {
+export function buildLayout(snap: Snapshot & { show?: Show; picks?: Record<string, string> }, prev: string[] = [], prevAcc?: Map<string, number>, overrides: Record<string, string> = {}, now = Date.now(), style: MeterStyle = 'a'): Layout {
   const { codex, reset } = meterWindows(snap, now);
   const notch = !!snap.dock?.notch; // menu bar icons sit right beside the notch: the reset time stays in the popover
   const meterW = (hideReset: boolean) => meterWidth(style, !!codex, !!reset && !hideReset);
@@ -134,9 +154,9 @@ export function buildLayout(snap: Snapshot & { show?: Show }, prev: string[] = [
       width: Math.min(snap.budgetPx, noRoom ? PAD + MORE : base + meterW(hideReset)) };
   }
   const sorted = order(snap.sessions, prev);
-  const accs = assignAccessories(snap.sessions, prevAcc, overrides);
+  const accs = assignAccessories(snap.sessions, prevAcc, { ...overrides, ...snap.picks });
   const toSlot = (s: SessionView): Slot => ({
-    source: s.source, id: s.id, acc: accs.get(s.project) ?? 0, ctx: ctxStage(s.contextPct), bat: batStage(s.contextPct), hot: s.burnHot, state: s.state, chip: s.state === 'needs-permission',
+    source: s.source, id: s.id, acc: accs.get(accessoryKey(s)) ?? 0, ctx: ctxStage(s.contextPct), bat: batStage(s.contextPct), hot: s.burnHot, state: s.state, chip: s.state === 'needs-permission',
     amber: needsYou(s),
     minis: s.subagents.slice(0, 4), miniCount: s.subagents.length,
     childDot: s.childNeedsYou && s.state !== 'needs-permission',

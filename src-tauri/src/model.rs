@@ -156,6 +156,8 @@ pub struct Subagent {
 pub struct Session {
     pub source: Source,
     pub id: String, pub project: String, pub cwd: String, pub own: AgentState,
+    /// Stable display number until the session reaches a project folder.
+    pub unplaced: Option<usize>,
     pub pid: Option<u32>, pub created_ms: Option<u64>, pub window: Option<WindowRef>,
     pub adopted: bool, pub started_ms: u64, pub turn_started_ms: Option<u64>, pub last_event_ms: u64,
     pub transcript_path: Option<String>, pub tool: Option<ToolView>,
@@ -234,6 +236,7 @@ pub struct UsageAlert {
 }
 
 pub struct State {
+    pub home_dirs: Vec<String>,
     pub codex_usage: Option<CodexUsage>,
     pub sessions: Vec<Session>, pub usage: UsageView, pub sweat: bool, pub prefs: Prefs,
     /// the window that last came to the front (0 = unknown)
@@ -249,7 +252,10 @@ pub struct State {
     pub codex_alert: UsageAlert,
 }
 impl Default for State {
-    fn default() -> Self { State { codex_usage: None, sessions: vec![], usage: UsageView::default(), sweat: false, prefs: Prefs::default(), foreground: 0, foreground_since: 0, saved: vec![], ended: vec![], dismissed: vec![], usage_alert: UsageAlert::default(), codex_alert: UsageAlert::default() } }
+    fn default() -> Self {
+        let home_dirs = ["USERPROFILE", "HOME"].into_iter().filter_map(|k| std::env::var(k).ok()).collect();
+        State { home_dirs, codex_usage: None, sessions: vec![], usage: UsageView::default(), sweat: false, prefs: Prefs::default(), foreground: 0, foreground_since: 0, saved: vec![], ended: vec![], dismissed: vec![], usage_alert: UsageAlert::default(), codex_alert: UsageAlert::default() }
+    }
 }
 
 #[derive(Default, Clone, Debug)]

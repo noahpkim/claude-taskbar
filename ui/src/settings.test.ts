@@ -3,7 +3,7 @@ import fixture from '../../src-tauri/tests/fixtures/snapshot.example.json';
 import type { Snapshot } from './contract';
 import { flameIcon } from './cardView';
 import { ctxStage, heatStep } from './heat';
-import { ACCESSORIES, assignAccessories, buildLayout } from './layout';
+import { ACCESSORIES, assignAccessories, buildLayout, publishAccessories, sessionPicks, sharedAccessory, stripSnapshot } from './layout';
 import { dockLayout, positionHtml } from './placement';
 import { activeReaction, waitLabel } from './reactions';
 import { accessoriesHtml, applyAccessory, applyChange, hooksHtml, settingsHtml } from './settingsView';
@@ -25,12 +25,18 @@ describe('settings form', () => {
   it('shows and hides live project pickers immediately, before save resolves', async () => {
     const form = { innerHTML: '', addEventListener: vi.fn() };
     const accs = { innerHTML: '', addEventListener: vi.fn() };
+    const home = ['a', 'b'].map((id, i) => ({ ...snap.sessions[0], id, startedAtMs: 1, project: `#${i + 1} / noahp` }));
+    const stored = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => stored.get(k), setItem: (k: string, v: string) => stored.set(k, v) });
     vi.stubGlobal('location', { search: '' });
     vi.stubGlobal('document', { documentElement: { dataset: {} },
       getElementById: (id: string) => id === 'form' ? form : id === 'accs' ? accs : { addEventListener: vi.fn() } });
-    vi.doMock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
+    const emit = vi.fn();
+    vi.doMock('@tauri-apps/api/event', () => ({ listen: vi.fn(), emit }));
     vi.doMock('@tauri-apps/api/core', () => ({ invoke: (cmd: string) => {
       if (cmd === 'get_snapshot') return { sessions: [
+        ...home,
+        { project: 'api', source: 'claude' },
         { project: 'api', source: 'claude' },
         { project: 'api', source: 'codex' },
         { project: 'robot', source: 'codex' },
@@ -47,6 +53,24 @@ describe('settings form', () => {
       toggle(true);
       expect(accs.innerHTML.match(/aria-label="Accessory for api"/g)).toHaveLength(1);
       expect(accs.innerHTML).not.toContain('data-project="robot"');
+      expect(accs.innerHTML.match(/aria-label="Accessory for #\d \/ noahp"/g)).toHaveLength(2);
+      expect(accs.innerHTML).toContain('data-project="/1/a"');
+      expect(accs.innerHTML).toContain('data-project="/1/b"');
+      const click = accs.addEventListener.mock.calls.find(([name]) => name === 'click')![1];
+      const pick = (project: string, acc: string) => click({ target: { closest: () => ({ dataset: { project, acc } }) } });
+      await pick('/1/a', 'cap');
+      await pick('/1/b', 'crown');
+      expect(emit).toHaveBeenLastCalledWith('settings', expect.objectContaining({ accessories: { robot: 'crown' } }));
+      const layout = buildLayout(stripSnapshot({ ...snap, sessions: home }));
+      expect(layout.slots.map(s => ACCESSORIES[s.acc])).toEqual(['cap', 'crown']);
+      publishAccessories(layout.accs);
+      expect(ACCESSORIES[sharedAccessory(home, '#2 / noahp')]).toBe('crown');
+      stripSnapshot({ ...snap, sessions: home }, 'usage');
+      expect(sessionPicks()).toEqual({ '/1/a': 'cap', '/1/b': 'crown' });
+      await pick('/1/b', '');
+      expect(sessionPicks()).toEqual({ '/1/a': 'cap' });
+      stripSnapshot({ ...snap, sessions: [] });
+      expect(sessionPicks()).toEqual({});
       toggle(false);
       expect(accs.innerHTML).toBe('');
     } finally {
@@ -128,12 +152,13 @@ describe('accessory override', () => {
   });
   it('picker applies saved choices to live projects and Auto clears the override', () => {
     const s = applyAccessory({ ...defaults, accessoriesEnabled: true }, 'api', 'crown');
-    const h = accessoriesHtml(s, ['api']);
+    const projects = new Map([['api', 'api']]);
+    const h = accessoriesHtml(s, projects);
     expect(h).toContain('data-project="api"');
     expect(h).toMatch(/data-acc="crown"[^>]*aria-pressed="true"/);
     expect(applyAccessory(s, 'api', null).accessories).toEqual({});
-    expect(accessoriesHtml(s, [])).toBe('');
-    expect(accessoriesHtml({ ...s, accessoriesEnabled: false }, ['api'])).toBe(''); // gate: hidden when off
+    expect(accessoriesHtml(s, new Map())).toBe('');
+    expect(accessoriesHtml({ ...s, accessoriesEnabled: false }, projects)).toBe(''); // gate: hidden when off
   });
 });
 

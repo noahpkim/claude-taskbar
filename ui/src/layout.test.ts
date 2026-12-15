@@ -58,6 +58,17 @@ describe('accessories', () => {
   const at = (project: string, startedAtMs: number) => ({ ...sess(project, 'typing'), project, startedAtMs });
   const names = Array.from({ length: 6 }, (_, i) => 'proj' + i);
   const ss = names.map((n, i) => at(n, i));
+  it('gives two sessions still at home independent accessories', () => {
+    const home = ['a', 'b'].map((id, i) => ({ ...at(`#${i + 1} / noahp`, 1), id }));
+    const l = buildLayout(withSessions(home));
+    expect(l.accs.size).toBe(2);
+    expect([...l.accs.keys()]).toEqual(['/1/a', '/1/b']);
+    expect(l.slots[0].acc).not.toBe(l.slots[1].acc);
+    const moved = [{ ...home[0], project: '#1 / D:' }, { ...home[1], project: 'api' }];
+    const next = buildLayout(withSessions(moved), [], l.accs, { '/1/a': 'cap', '/1/b': 'bow', api: 'crown' });
+    expect(next.slots.map(s => ACCESSORIES[s.acc])).toEqual(['cap', 'crown']);
+    expect(next.accs.has('/1/b')).toBe(false);
+  });
   it('collision rule: preferred accessory, else next free; same project shares; kept while live', () => {
     const a = assignAccessories(ss);
     expect(new Set(a.values()).size).toBe(6); // 6 projects, 6 distinct accessories

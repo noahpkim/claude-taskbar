@@ -1,7 +1,8 @@
 // Settings page: every control applies immediately (no Save button).
 import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { emit, listen } from '@tauri-apps/api/event';
 import type { HooksStatus, Monitor, Placement, Settings, Snapshot } from './contract';
+import { accessoryKey, SESSION_PICKS, sessionPicks } from './layout';
 import { positionHtml } from './placement';
 import { accessoriesHtml, applyAccessory, applyChange, hooksHtml, MAC, settingsHtml } from './settingsView';
 
@@ -10,7 +11,7 @@ app.innerHTML = '<div id="hooks"></div><div id="form"></div><div id="pos"></div>
 const form = document.getElementById('form')!, accsEl = document.getElementById('accs')!, posEl = document.getElementById('pos')!, hooksEl = document.getElementById('hooks')!, msg = document.getElementById('msg')!;
 let current: Settings | null = null;
 let monitors: Monitor[] = [];
-let projects: string[] = []; // projects of live Claude sessions
+let projects = new Map<string, string>(); // accessory key -> display label
 let hooks: HooksStatus = { state: 'not-installed', text: '' };
 
 function drawForm(s: Settings) {
@@ -21,7 +22,7 @@ function drawForm(s: Settings) {
   drawAccs();
   if (focused) document.getElementById(focused)?.focus();
 }
-function drawAccs() { if (current) accsEl.innerHTML = accessoriesHtml(current, projects); }
+function drawAccs() { if (current) accsEl.innerHTML = accessoriesHtml(current, projects, sessionPicks()); }
 const drawHooks = (busy = false) => { hooksEl.innerHTML = hooksHtml(hooks, busy); };
 const same = (a: Settings, b: Settings) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -60,10 +61,20 @@ posEl.addEventListener('change', e => {
   void save({ ...current, ...patch });
 });
 
-accsEl.addEventListener('click', e => {
+accsEl.addEventListener('click', async e => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-project]');
   if (!b || !current) return;
-  void save(applyAccessory(current, b.dataset.project!, b.dataset.acc || null));
+  const key = b.dataset.project!, name = b.dataset.acc || null;
+  if (!key.startsWith('/')) return save(applyAccessory(current, key, name));
+  msg.textContent = '';
+  try {
+    const picks = sessionPicks();
+    if (name) picks[key] = name;
+    else delete picks[key];
+    localStorage.setItem(SESSION_PICKS, JSON.stringify(picks));
+    drawAccs();
+    await emit('settings', current); // refresh the strip without saving session keys
+  } catch (err) { msg.textContent = `Couldn't apply accessory: ${String(err)}`; }
 });
 
 hooksEl.addEventListener('click', async e => {
@@ -81,8 +92,8 @@ async function start() {
   const onSnap = (s: Snapshot | null) => {
     if (!s) return;
     document.documentElement.dataset.theme = s.theme;
-    const p = [...new Set(s.sessions.filter(x => x.source === 'claude').map(x => x.project))];
-    if (p.length !== projects.length || p.some((project, i) => project !== projects[i])) { projects = p; drawAccs(); }
+    const p = new Map(s.sessions.filter(x => x.source === 'claude').map(x => [accessoryKey(x), x.project]));
+    if (p.size !== projects.size || [...p].some(([k, label]) => projects.get(k) !== label)) { projects = p; drawAccs(); }
   };
   await listen<Snapshot>('snapshot', e => onSnap(e.payload));
   onSnap(await invoke<Snapshot | null>('get_snapshot'));
