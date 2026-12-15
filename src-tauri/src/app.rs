@@ -37,6 +37,9 @@ fn set_strip_width(app: tauri::AppHandle, width: u32, left: Option<u32>) {
 #[tauri::command]
 fn focus_session(s: State<Shared>, session_id: String) -> focus::FocusResult {
     let w = session_window(&s, &session_id);
+    #[cfg(windows)]
+    let r = focus::focus_session_tab(w, &session_id);
+    #[cfg(not(windows))]
     let r = focus::focus_session(w);
     log(&format!("click {session_id}: window={w:?} -> {r:?}"));
     r
@@ -70,6 +73,9 @@ fn jump_to_session(s: &Shared) {
     if fg != 0 && w.is_some_and(|w| w.hwnd == fg as i64) { return; }
     #[cfg(windows)]
     focus::foreground_changed(0); // forget the last click even if the widget has focus
+    #[cfg(windows)]
+    let r = focus::focus_session_tab(w, &id);
+    #[cfg(not(windows))]
     let r = focus::focus_session(w);
     log(&format!("Ctrl+Alt+J {id}: window={w:?} -> {r:?}"));
 }

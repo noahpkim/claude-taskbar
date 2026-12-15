@@ -59,6 +59,7 @@ fn handle(mut s: TcpStream, token: &str, tx: &Sender<Input>) {
             if p == "/statusline" {
                 let _ = tx.send(Input::StatusLine(v));
             } else {
+                #[cfg(windows)] crate::focus::note_tab(&v);
                 let Ok(h) = Hook::parse(&v) else { return reply(&mut s, "400 Bad Request", "") };
                 if let Some(h) = h { let _ = tx.send(Input::Hook(h)); }
             }

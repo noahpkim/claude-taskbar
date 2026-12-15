@@ -37,7 +37,9 @@ fn resolve(w: WindowRef) -> Option<H> {
     }
 }
 
-pub fn focus_session(win: Option<WindowRef>) -> FocusResult {
+pub fn focus_session(win: Option<WindowRef>) -> FocusResult { focus_inner(win, true) }
+
+fn focus_inner(win: Option<WindowRef>, may_minimize: bool) -> FocusResult {
     let Some(w) = win else { return fail("unavailable") };
     let Some(h) = resolve(w.clone()) else { return fail(if pid_alive(w.pid) { "no-window" } else { "dead" }) };
     unsafe {
@@ -46,7 +48,7 @@ pub fn focus_session(win: Option<WindowRef>) -> FocusResult {
         let fg_thread = GetWindowThreadProcessId(fg, &mut fg_pid);
         // a click can activate our own strip/WebView, so "ours is in front and we last raised h" also counts as in front
         let in_front = fg == h || (fg_pid == std::process::id() && LAST.load(Relaxed) == h);
-        if in_front && IsIconic(h) == 0 {
+        if may_minimize && in_front && IsIconic(h) == 0 {
             ShowWindow(h, 6); // SW_MINIMIZE
             LAST.store(0, Relaxed);
             return FocusResult { ok: true, reason: Some("minimized") };
@@ -71,4 +73,85 @@ pub fn foreground_changed(fg: H) {
     let mut pid = 0u32;
     unsafe { GetWindowThreadProcessId(fg, &mut pid); }
     if fg != LAST.load(Relaxed) && pid != std::process::id() { LAST.store(0, Relaxed); }
+}
+
+// Windows Terminal hosts many sessions as tabs of one window. The hook notes the selected tab when the user
+// submits a prompt (they just typed in it); a click then selects that tab after raising the window.
+use std::collections::HashMap;
+use std::sync::Mutex;
+static TABS: Mutex<Option<HashMap<String, (i64, Vec<i32>)>>> = Mutex::new(None);
+static LAST_SESSION: Mutex<String> = Mutex::new(String::new());
+
+/// Server side: remember `{"wt_tab": {"hwnd", "id"}}` from a hook payload.
+pub fn note_tab(v: &serde_json::Value) {
+    let (Some(sid), Some(h)) = (v["session_id"].as_str(), v["wt_tab"]["hwnd"].as_i64()) else { return };
+    let Some(id) = v["wt_tab"]["id"].as_array().map(|a| a.iter().filter_map(|x| x.as_i64().map(|n| n as i32)).collect::<Vec<_>>()) else { return };
+    TABS.lock().unwrap().get_or_insert_with(HashMap::new).insert(sid.to_owned(), (h, id));
+}
+
+/// Click on a session's Pip: a different session than last time never minimizes (it may share the window).
+pub fn focus_session_tab(win: Option<WindowRef>, session: &str) -> FocusResult {
+    let same = *LAST_SESSION.lock().unwrap() == session;
+    let r = focus_inner(win, same);
+    if r.ok && r.reason.is_none() {
+        let tab = TABS.lock().unwrap().as_ref().and_then(|m| m.get(session).cloned());
+        if let (Some(w), Some((h, id))) = (win, tab) {
+            if resolve(w) == Some(h as H) { tabs::select(h as H, &id); }
+        }
+        *LAST_SESSION.lock().unwrap() = session.to_owned();
+    } else { LAST_SESSION.lock().unwrap().clear(); }
+    r
+}
+
+/// Hook side: the foreground window and the runtime id of its selected tab, if it has tabs.
+pub fn foreground_tab() -> Option<serde_json::Value> {
+    let h = unsafe { GetForegroundWindow() };
+    tabs::selected(h).map(|id| serde_json::json!({ "hwnd": h as i64, "id": id }))
+}
+
+mod tabs {
+    use crate::win32::H;
+    use windows::Win32::{Foundation::HWND, System::Com::*, System::Ole::*, UI::Accessibility::*};
+
+    fn each(h: H, mut f: impl FnMut(&IUIAutomationElement, &IUIAutomationSelectionItemPattern) -> bool) {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let Ok(uia) = CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) else { return };
+            let Ok(root) = uia.ElementFromHandle(HWND(h as *mut _)) else { return };
+            let Ok(cond) = uia.CreateTrueCondition() else { return };
+            let Ok(all) = root.FindAll(TreeScope_Descendants, &cond) else { return };
+            for i in 0..all.Length().unwrap_or(0) {
+                let Ok(el) = all.GetElement(i) else { continue };
+                if el.CurrentControlType().ok() != Some(UIA_TabItemControlTypeId) { continue }
+                let Ok(sel) = el.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId) else { continue };
+                if f(&el, &sel) { return }
+            }
+        }
+    }
+
+    fn runtime_id(el: &IUIAutomationElement) -> Option<Vec<i32>> {
+        unsafe {
+            let sa = el.GetRuntimeId().ok()?;
+            if sa.is_null() { return None }
+            let (lo, hi) = (SafeArrayGetLBound(sa, 1).ok()?, SafeArrayGetUBound(sa, 1).ok()?);
+            let mut out = vec![];
+            for i in lo..=hi { let mut v = 0i32; if SafeArrayGetElement(sa, &i, &mut v as *mut i32 as *mut _).is_ok() { out.push(v) } }
+            let _ = SafeArrayDestroy(sa);
+            Some(out)
+        }
+    }
+
+    pub fn selected(h: H) -> Option<Vec<i32>> {
+        let mut found = None;
+        each(h, |el, sel| unsafe {
+            if sel.CurrentIsSelected().is_ok_and(|b| b.as_bool()) { found = runtime_id(el); true } else { false }
+        });
+        found
+    }
+
+    pub fn select(h: H, id: &[i32]) {
+        each(h, |el, sel| {
+            if runtime_id(el).as_deref() == Some(id) { unsafe { let _ = sel.Select(); } true } else { false }
+        });
+    }
 }
