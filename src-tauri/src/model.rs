@@ -238,6 +238,8 @@ pub struct State {
     pub sessions: Vec<Session>, pub usage: UsageView, pub sweat: bool, pub prefs: Prefs,
     /// the window that last came to the front (0 = unknown)
     pub foreground: i64,
+    /// when `foreground` came to the front (ms)
+    pub foreground_since: u64,
     /// loaded from windows.json, waiting for their session to send an event
     pub saved: Vec<SavedWindow>,
     /// (session_id, ended_at_ms): late events for these are ignored for a minute
@@ -247,7 +249,7 @@ pub struct State {
     pub codex_alert: UsageAlert,
 }
 impl Default for State {
-    fn default() -> Self { State { codex_usage: None, sessions: vec![], usage: UsageView::default(), sweat: false, prefs: Prefs::default(), foreground: 0, saved: vec![], ended: vec![], dismissed: vec![], usage_alert: UsageAlert::default(), codex_alert: UsageAlert::default() } }
+    fn default() -> Self { State { codex_usage: None, sessions: vec![], usage: UsageView::default(), sweat: false, prefs: Prefs::default(), foreground: 0, foreground_since: 0, saved: vec![], ended: vec![], dismissed: vec![], usage_alert: UsageAlert::default(), codex_alert: UsageAlert::default() } }
 }
 
 #[derive(Default, Clone, Debug)]

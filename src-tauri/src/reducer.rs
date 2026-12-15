@@ -53,6 +53,9 @@ struct Slot<'a> {
     pending: &'a mut Option<Pending>,
 }
 
+/// how long a terminal must be in front before leaving it counts as having answered its prompt
+const SEEN_MS: u64 = 1_000;
+
 fn activity(tool: &Option<ToolView>) -> AgentState {
     tool.as_ref().map_or(Thinking, |t| category(&t.name))
 }
@@ -554,8 +557,23 @@ fn reduce_input(state: &mut State, input: Input, now_ms: u64) -> Vec<Effect> {
         Input::Prefs(p) => { state.prefs = Prefs { usage_warn_pct: p.usage_warn_pct.clamp(50, 95), ..p }; vec![Effect::Changed] }
         Input::Sounds(b) => { state.prefs.sounds_permission = b; state.prefs.sounds_done = b; vec![Effect::Changed] }
         Input::Foreground(hwnd) => {
+            let (left, since) = (state.foreground, state.foreground_since);
             state.foreground = hwnd;
+            state.foreground_since = now_ms;
             let mut cleared = false;
+            // No hook reports an approved prompt until its tool finishes, so leaving the terminal after a visit
+            // counts as answered. shortcut: Windows Terminal tabs share one window, so a prompt in another tab
+            // clears too; only when it is the window's only prompt. Upgrade: check the selected tab.
+            if left != hwnd && left != 0 && now_ms >= since + SEEN_MS {
+                let asked = |p: &Option<Pending>| p.as_ref().is_some_and(|p| p.due_ms.is_none() && p.since_ms < since);
+                let mut hit = state.sessions.iter_mut().filter(|s| s.window.is_some_and(|w| w.hwnd == left)
+                    && (asked(&s.pending) || s.subagents.iter().any(|a| asked(&a.pending)))).collect::<Vec<_>>();
+                if let [s] = hit.as_mut_slice() {
+                    if asked(&s.pending) { s.pending = None; s.own = activity(&s.tool); }
+                    for a in s.subagents.iter_mut().filter(|a| asked(&a.pending)) { a.pending = None; a.state = activity(&a.tool); }
+                    cleared = true;
+                }
+            }
             for s in state.sessions.iter_mut().filter(|s| s.unseen_done && s.window.is_some_and(|w| w.hwnd == hwnd)) {
                 s.unseen_done = false;
                 cleared = true;
@@ -1552,6 +1570,22 @@ mod tests {
         ev(&mut st, post, 1);
         assert_eq!((sess(&st, "s1").window, st.saved.len()), (None, 1));
     }
+    #[test] fn leaving_the_terminal_after_a_visit_clears_its_prompt() {
+        let mut st = State::default();
+        ev(&mut st, json!({"hook_event_name":"SessionStart","session_id":"s1","cwd":"C:/p/x","widget":{"claude_pid":null,"window_pid":9,"hwnd":500}}), 0);
+        plain(&mut st, "UserPromptSubmit", 100);
+        ev(&mut st, json!({"hook_event_name":"PreToolUse","session_id":"s1","tool_name":"Bash","tool_use_id":"t","tool_input":{"command":"make"}}), 200);
+        ev(&mut st, json!({"hook_event_name":"Notification","session_id":"s1","notification_type":"permission_prompt"}), 300);
+        assert_eq!(sess(&st, "s1").own, NeedsPermission);
+        reduce(&mut st, Input::Foreground(500), 1_000);
+        reduce(&mut st, Input::Foreground(1), 1_500);
+        assert_eq!(sess(&st, "s1").own, NeedsPermission, "a glance under a second is not an answer");
+        reduce(&mut st, Input::Foreground(500), 2_000);
+        reduce(&mut st, Input::Foreground(1), 4_000);
+        assert_eq!(sess(&st, "s1").own, Running, "approved: the tool is running");
+        assert!(sess(&st, "s1").pending.is_none());
+    }
+
     #[test] fn unseen_done_sets_on_stop_and_clears_on_foreground_prompt_or_end() {
         let start = |st: &mut State, hwnd: i64| ev(st, json!({"hook_event_name":"SessionStart","session_id":"s1","cwd":"C:/p/x",
             "widget":{"claude_pid":null,"window_pid":9,"hwnd":hwnd}}), 0);
