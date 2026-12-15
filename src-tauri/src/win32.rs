@@ -50,6 +50,7 @@ extern "system" {
     pub fn SetTimer(h: H, id: usize, ms: u32, f: usize) -> usize;
     pub fn SetWinEventHook(a: u32, b: u32, m: H, cb: unsafe extern "system" fn(H, u32, H, i32, i32, u32, u32), p: u32, t: u32, f: u32) -> H;
     pub fn GetDpiForWindow(h: H) -> u32;
+    pub fn GetClassNameW(h: H, s: *mut u16, n: i32) -> i32;
     pub fn GetSystemMetrics(i: i32) -> i32;
 }
 #[link(name = "shell32")]

@@ -128,7 +128,9 @@ pub fn random_hex32() -> String {
 pub fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(d) = path.parent() { std::fs::create_dir_all(d)?; }
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, bytes)?;
+    let mut f = std::fs::File::create(&tmp)?;
+    std::io::Write::write_all(&mut f, bytes)?;
+    f.sync_all()?; // a crash must not leave an empty file that loads as defaults
     std::fs::rename(&tmp, path)
 }
 

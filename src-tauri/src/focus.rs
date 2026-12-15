@@ -86,7 +86,10 @@ static LAST_SESSION: Mutex<String> = Mutex::new(String::new());
 pub fn note_tab(v: &serde_json::Value) {
     let (Some(sid), Some(h)) = (v["session_id"].as_str(), v["wt_tab"]["hwnd"].as_i64()) else { return };
     let Some(id) = v["wt_tab"]["id"].as_array().map(|a| a.iter().filter_map(|x| x.as_i64().map(|n| n as i32)).collect::<Vec<_>>()) else { return };
-    TABS.lock().unwrap().get_or_insert_with(HashMap::new).insert(sid.to_owned(), (h, id));
+    let mut tabs = TABS.lock().unwrap();
+    let map = tabs.get_or_insert_with(HashMap::new);
+    if map.len() >= 200 { map.clear(); } // shortcut: forgets every tab at 200 sessions; they re-learn on their next prompt
+    map.insert(sid.to_owned(), (h, id));
 }
 
 /// Click on a session's Pip: a different session than last time never minimizes (it may share the window).
@@ -114,6 +117,10 @@ pub fn foreground_ref() -> serde_json::Value {
 /// Hook side: the foreground window and the runtime id of its selected tab, if it has tabs.
 pub fn foreground_tab() -> Option<serde_json::Value> {
     let h = unsafe { GetForegroundWindow() };
+    // the hook runs on every prompt: walk tabs only in Windows Terminal, whose window class is fixed
+    let mut buf = [0u16; 64];
+    let n = unsafe { GetClassNameW(h, buf.as_mut_ptr(), 64) } as usize;
+    if String::from_utf16_lossy(&buf[..n]) != "CASCADIA_HOSTING_WINDOW_CLASS" { return None; }
     tabs::selected(h).map(|id| serde_json::json!({ "hwnd": h as i64, "id": id }))
 }
 
@@ -141,7 +148,8 @@ mod tabs {
         unsafe {
             let sa = el.GetRuntimeId().ok()?;
             if sa.is_null() { return None }
-            let (lo, hi) = (SafeArrayGetLBound(sa, 1).ok()?, SafeArrayGetUBound(sa, 1).ok()?);
+            let bounds = (SafeArrayGetLBound(sa, 1), SafeArrayGetUBound(sa, 1));
+            let (Ok(lo), Ok(hi)) = bounds else { let _ = SafeArrayDestroy(sa); return None };
             let mut out = vec![];
             for i in lo..=hi { let mut v = 0i32; if SafeArrayGetElement(sa, &i, &mut v as *mut i32 as *mut _).is_ok() { out.push(v) } }
             let _ = SafeArrayDestroy(sa);

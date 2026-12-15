@@ -127,9 +127,11 @@ export function render(snap: Snapshot, root: HTMLElement, now = Date.now(), warn
   document.documentElement.dataset.theme = snap.theme;
   document.documentElement.dataset.meter = style;
   const lay = buildLayout(snap, prevOrder, prevAcc, accOverrides, now, style as MeterStyle);
-  prevAcc = lay.accs;
-  publishAccessories(lay.accs, accOn);
-  prevOrder = lay.slots.map(s => s.id);
+  if (lay.slots.length) { // usage-only mode draws no Pips: keep the last order and accessories instead of resetting them
+    prevAcc = lay.accs;
+    publishAccessories(lay.accs, accOn);
+    prevOrder = lay.slots.map(s => s.id);
+  }
   const shownIds = new Set(lay.slots.map(s => s.id));
   publishHidden(snap.sessions.filter(s => snap.dock?.notch || !shownIds.has(s.id)).map(s => s.id));
   root.style.width = `${lay.width}px`;

@@ -63,6 +63,11 @@ struct Slot<'a> {
     pending: &'a mut Option<Pending>,
 }
 
+/// The turn ended or a new one began: no subagent of it can still be waiting on a prompt.
+fn clear_sub_prompts(s: &mut Session) {
+    for a in &mut s.subagents { if a.pending.take().is_some() { a.state = activity(&a.tool); } }
+}
+
 /// how long a terminal must be in front before leaving it counts as having answered its prompt
 const SEEN_MS: u64 = 1_000;
 
@@ -280,9 +285,10 @@ fn hook(st: &mut State, h: Hook, now: u64) -> Vec<Effect> {
             }
         }
     }
-    // One terminal process can own several windows; startup can only guess which. Typing a prompt settles it.
-    if let Some(t) = h.typed_in.filter(|t| h.event == H::UserPromptSubmit && s.window.is_some_and(|w| w.pid == t.pid)) { s.window = Some(t); }
     if s.adopted && s.window.is_none() && h.event != H::SessionStart { restore_window(&mut st.saved, s); }
+    // One terminal process can own several windows; startup can only guess which. Typing a prompt settles it.
+    // After the restore above, so a stale saved guess can't overwrite it.
+    if let Some(t) = h.typed_in.filter(|t| h.event == H::UserPromptSubmit && t.hwnd != 0 && s.window.is_none_or(|w| w.pid == t.pid)) { s.window = Some(t); }
     s.source = h.source;
     s.last_event_ms = now;
     // Codex children share the root session_id but can have their own cwd and transcript.
@@ -321,6 +327,7 @@ fn hook(st: &mut State, h: Hook, now: u64) -> Vec<Effect> {
         }
         H::UserPromptSubmit => {
             s.own = Thinking; s.turn_started_ms = Some(now); s.pending = None; s.tool = None;
+            clear_sub_prompts(s);
             s.open_tools.clear(); s.done_at_ms = None; s.error_at_ms = None; s.unseen_done = false;
         }
         H::SubagentStart => if let Some(id) = &h.agent_id {
@@ -331,6 +338,7 @@ fn hook(st: &mut State, h: Hook, now: u64) -> Vec<Effect> {
         H::SubagentStop => if let Some(id) = &h.agent_id { s.subagents.retain(|a| &a.id != id); },
         H::Stop | H::Interrupt => {
             s.pending = None; s.open_tools.clear(); s.tool = None;
+            clear_sub_prompts(s);
             if h.event == H::Interrupt {
                 s.own = Asleep; s.turn_started_ms = None; s.done_at_ms = None; s.error_at_ms = None;
                 s.unseen_done = false; s.reaction = None;
@@ -584,7 +592,7 @@ fn reduce_input(state: &mut State, input: Input, now_ms: u64) -> Vec<Effect> {
             // counts as answered. shortcut: Windows Terminal tabs share one window, so a prompt in another tab
             // clears too; only when it is the window's only prompt. Upgrade: check the selected tab.
             if left != hwnd && left != 0 && now_ms >= since + SEEN_MS {
-                let asked = |p: &Option<Pending>| p.as_ref().is_some_and(|p| p.due_ms.is_none() && p.since_ms < since);
+                let asked = |p: &Option<Pending>| p.as_ref().is_some_and(|p| p.due_ms.is_none() && p.since_ms + SEEN_MS <= now_ms);
                 let mut hit = state.sessions.iter_mut().filter(|s| s.window.is_some_and(|w| w.hwnd == left)
                     && (asked(&s.pending) || s.subagents.iter().any(|a| asked(&a.pending)))).collect::<Vec<_>>();
                 if let [s] = hit.as_mut_slice() {
