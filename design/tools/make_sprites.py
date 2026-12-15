@@ -305,7 +305,9 @@ def acc_main(name, t, dx=0, la="down", ra="down", tuft="full", eyes="open", fx=(
         [c.p.pop(p, None) for p in fx]
         if name in NOOUT: return _flat(c, 24, 24)
         face = {(x + dx, y) for x in range(5, 19) for y in range(t + 2, 24)}
-        return render(c, Cv(24, 24), 24, 24, skip=face | arms | set(fx))
+        img = render(c, Cv(24, 24), 24, 24, skip=face | arms | set(fx))
+        if name == "bow": _whiskers(img, [(x + dx, t + r) for r in (4, 6) for x in (0, 1, 22, 23)])
+        return img
     if name == "pant":  # open mouth + tongue, usage >= 97%
         R(10, 13, t+7, t+7, FRAME); R(11, 12, t+8, t+8, PINK)
     elif name == "pack1":   # small satchel on the left hip: rounded body, flap, strap up the left edge
@@ -333,12 +335,19 @@ def acc_mini(name, t, arm=(), eyes="open", fx=()):
         [c.p.pop(p, None) for p in fx]
         if name in NOOUT: return _flat(c, 14, 14)
         face = {(x, y) for x in range(3, 11) for y in range(t + 2, 14)}
-        return render(c, Cv(14, 14), 14, 14, skip=face | arms | set(fx))
+        img = render(c, Cv(14, 14), 14, 14, skip=face | arms | set(fx))
+        if name == "bow": _whiskers(img, [(0, t + 4), (13, t + 4)])
+        return img
     if name == "pant": pass
     elif name == "pack1": R(1, 2, t+3, t+4, PACK)
     elif name == "pack2": R(1, 2, t+2, t+5, PACK); R(1, 2, t+2, t+2, PACK_D); P([(3, t+1)], PACK_D)
     elif name == "pack3": R(0, 2, t+1, t+5, PACK); R(0, 2, t+1, t+2, PACK_D); P([(3, t+1), (3, t+2)], PACK_D); P([(0, t), (2, t)], GLINT)
     return render(c, Cv(14, 14), 14, 14)
+
+WHISKER = H("#9AA0AE")   # mid grey: reads on dark and light taskbars, where black whiskers vanish
+def _whiskers(img, pts):   # Hello Kitty whiskers that go with the bow, beside the head; never over the body or an arm
+    for x, y in pts:
+        if 0 <= x < img.width and 0 <= y < img.height and img.getpixel((x, y))[3] == 0: img.putpixel((x, y), WHISKER)
 
 def _flat(c, w, h):
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
