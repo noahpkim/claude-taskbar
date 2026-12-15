@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 
 pub(crate) fn home() -> Option<PathBuf> {
     std::env::var_os("CODEX_HOME").filter(|v| !v.is_empty()).map(PathBuf::from)
-        .or_else(|| Some(crate::config::home()).filter(|h| !h.as_os_str().is_empty()).map(|h| h.join(".codex")))
+        .or_else(|| Some(PathBuf::from(std::env::var_os("USERPROFILE")?).join(".codex")))
 }
 
 fn dirs(root: &Path, width: usize) -> impl Iterator<Item = PathBuf> {

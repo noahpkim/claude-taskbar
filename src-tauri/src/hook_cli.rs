@@ -145,10 +145,13 @@ mod sys {
     }
 }
 #[cfg(not(windows))]
-use crate::proc as sys;
-
-/// Lower-case process name without Windows' extension.
-fn stem(name: &str) -> String { let n = name.to_ascii_lowercase(); n.strip_suffix(".exe").unwrap_or(&n).to_owned() }
+mod sys {
+    pub fn processes() -> Vec<super::Proc> { vec![] }
+    pub fn windows() -> Vec<(isize, u32)> { vec![] }
+    pub fn console_owner() -> Option<(isize, u32)> { None }
+    pub fn console_owner_of(_: u32) -> Option<(isize, u32)> { None }
+    pub fn process_cwd(_: u32) -> Option<String> { None }
+}
 
 fn norm(p: &str) -> String { p.replace('/', "\\").trim_end_matches('\\').to_ascii_lowercase() }
 
@@ -172,11 +175,11 @@ fn launch_key(session_id: &str) -> Option<String> {
 pub fn find_window_for_session(session_id: &str, cwd: &str, source: Source) -> Option<(u32, isize)> {
     let want = norm(cwd);
     let (exe, key) = match source {
-        Source::Claude => ("claude", launch_key(session_id)),
-        Source::Codex => ("codex", None),
+        Source::Claude => ("claude.exe", launch_key(session_id)),
+        Source::Codex => ("codex.exe", None),
     };
     let procs = sys::processes();
-    let mut hits = procs.iter().filter(|p| stem(&p.name) == exe).filter(|p| {
+    let mut hits = procs.iter().filter(|p| p.name.eq_ignore_ascii_case(exe)).filter(|p| {
         sys::process_cwd(p.pid).is_some_and(|c| key.as_deref() == Some(folder_key(&c).as_str()) || (!want.is_empty() && norm(&c) == want))
     });
     let p = hits.next()?;
@@ -202,7 +205,7 @@ pub fn ancestry(procs: &[Proc], start: u32) -> Vec<Proc> {
 
 /// (claude_pid, window_pid, hwnd) for the chain; claude = first agent process else the direct parent.
 pub fn pick(chain: &[Proc], windows: &[(isize, u32)]) -> (Option<u32>, Option<u32>, Option<isize>) {
-    let claude = chain.iter().find(|p| matches!(stem(&p.name).as_str(), "claude" | "codex" | "node"))
+    let claude = chain.iter().find(|p| matches!(p.name.to_ascii_lowercase().as_str(), "claude.exe" | "codex.exe" | "node.exe"))
         .or(chain.first()).map(|p| p.pid);
     let win = chain.iter().find_map(|p| windows.iter().find(|w| w.1 == p.pid).map(|w| (p.pid, w.0)));
     (claude, win.map(|w| w.0), win.map(|w| w.1))

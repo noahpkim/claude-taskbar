@@ -161,7 +161,7 @@ fn budget_px(gap: i32, scale: f32) -> u32 {
 
 fn dock_for(edge: Edge, chosen: Side, budget: u32) -> Dock {
     let side = if matches!(edge, Edge::Left | Edge::Right) || budget < 110 { Side::Float } else { chosen };
-    Dock { edge, side, notch: None }
+    Dock { edge, side }
 }
 
 #[derive(Clone)]

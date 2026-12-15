@@ -248,11 +248,3 @@ describe('decoration rule: one per sprite, flame > accessory > pack, none while 
     expect(r).not.toMatch(/flame|sweat|pant/);
   });
 });
-
-it('keeps the notch strip narrow: no reset time, no captions', () => {
-  const s = withSessions([sess('a', 'typing'), sess('b', 'needs-permission'), sess('c', 'done')], 300);
-  const lay = buildLayout({ ...s, dock: { edge: 'top', side: 'left', notch: [209, 38] } }, [], undefined, {}, s.usage.fetchedAtMs ?? 0, 'a', () => 10);
-  expect(lay.hideReset).toBe(true);
-  expect(lay.slots.map(x => [x.id, x.caption])).toEqual([['b', undefined]]); // the one that needs you
-  expect(lay.more?.count).toBe(2);
-});

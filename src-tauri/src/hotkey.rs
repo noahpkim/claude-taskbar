@@ -1,9 +1,7 @@
 //! Ctrl+Alt+J jumps to the session that needs attention.
 use crate::model::{AgentState::*, SessionView};
-#[cfg(windows)]
 use crate::win32::*;
 
-#[cfg(windows)]
 pub(crate) fn spawn(jump: impl Fn() + Send + 'static) {
     const ID: i32 = 1;
     const WM_HOTKEY: u32 = 0x0312;
@@ -26,19 +24,6 @@ pub(crate) fn spawn(jump: impl Fn() + Send + 'static) {
         }
         UnregisterHotKey(0, ID);
     });
-}
-
-/// Control+Option+J. Call from the main thread (the app's setup hook).
-#[cfg(target_os = "macos")]
-pub(crate) fn spawn(jump: impl Fn() + Send + 'static) {
-    use global_hotkey::{hotkey::{Code, HotKey, Modifiers}, GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
-    let registered = GlobalHotKeyManager::new().and_then(|m| {
-        m.register(HotKey::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyJ))?;
-        std::mem::forget(m); // dropping the manager unregisters the key
-        Ok(())
-    });
-    if let Err(e) = registered { crate::app::log(&format!("Ctrl+Option+J registration failed: {e}")); return; }
-    std::thread::spawn(move || for e in GlobalHotKeyEvent::receiver() { if e.state == HotKeyState::Pressed { jump(); } });
 }
 
 pub(crate) fn pick(sessions: &[SessionView]) -> Option<&str> {

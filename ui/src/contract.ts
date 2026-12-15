@@ -38,7 +38,7 @@ export type MeterStyle = 'a' | 'b' | 'c' | 'd';
 export type Show = 'both' | 'pips' | 'usage';
 export type Placement = 'auto' | 'left' | 'right';
 export interface Monitor { id: string; label: string; primary: boolean }
-export interface Dock { edge: 'bottom' | 'top' | 'left' | 'right'; side: 'left' | 'right' | 'float'; notch?: [width: number, height: number] /* macOS: the strip wraps around it */ }
+export interface Dock { edge: 'bottom' | 'top' | 'left' | 'right'; side: 'left' | 'right' | 'float' }
 export interface Snapshot {
   dock: Dock;
   v: 1; seq: number;
@@ -63,7 +63,7 @@ export interface Stats {
   bySession: Record<string, { tokens: number; estCostUsd: number; messages: number }>; // running totals per session id
   computing: boolean; // true until the first scan finishes (numbers are empty)
 }
-// Commands (invoke): get_snapshot() -> Snapshot | null; get_card() -> CardRequest | null; set_strip_width({width, left?}); focus_session({sessionId}) -> FocusResult;
+// Commands (invoke): get_snapshot() -> Snapshot | null; get_card() -> CardRequest | null; set_strip_width({width}); focus_session({sessionId}) -> FocusResult;
 // show_card({req}) ; hide_card(); get_stats() -> Stats.  Events: 'snapshot' (Snapshot), 'card' (CardRequest), 'settings' (Settings).
 
 // Settings window (ARCHITECTURE 15). Commands: get_settings() -> Settings; set_settings({settings}) -> Settings (stored values, usageWarnPct clamped);
