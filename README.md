@@ -6,10 +6,14 @@
 
 Watch Claude Code and Codex work, see the moment one needs you, and jump back into the right terminal with one click.
 
+<a href="design/readme/claude-taskbar.mp4">
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="design/readme/hero.png">
   <img src="design/readme/hero.gif" width="640" alt="Pip types beside the usage bars. A Codex robot joins, then Pip waves for permission in amber and holds up a check mark when done.">
 </picture>
+</a>
+
+[Watch the 20-second demo](design/readme/claude-taskbar.mp4)
 
 <img src="design/popover.png" width="640" alt="Usage popover with Claude and Codex five-hour and weekly limits, in dark and light themes">
 
@@ -88,3 +92,5 @@ Use Node.js 24, stable Rust (MSVC) and Visual Studio Build Tools with C++ suppor
 ## License
 
 [MIT](LICENSE)
+
+Demo music by [Sascha Ende](https://ende.app), *Happy Beats / Business Moves Vol. 10* ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). The video uses a 20-second excerpt mixed with sound effects and faded out.
